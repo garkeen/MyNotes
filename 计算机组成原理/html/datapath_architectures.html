@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CPU 数据通路结构图</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --page-bg: #eef0f3;
+    --paper-bg: #ffffff;
+    --border-subtle: #d6dbe2;
+    --ui-ink: #1e293b;
+    --ui-active-bg: #1e293b;
+    --ui-active-fg: #ffffff;
+  }
+
+  html, body {
+    background: var(--page-bg);
+    color: #111827;
+    font-family: "Noto Serif CJK SC", "Songti SC", "SimSun", "DejaVu Serif", "Times New Roman", Georgia, serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 18px;
+    background: rgba(255, 255, 255, 0.96);
+    border-bottom: 1px solid var(--border-subtle);
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 12.5px;
+  }
+
+  .tb-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .seg button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ui-ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .seg button + button {
+    border-left: 1px solid #cbd5e1;
+  }
+
+  .seg button.active {
+    background: var(--ui-active-bg);
+    color: var(--ui-active-fg);
+  }
+
+  .tb-btn {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background: #ffffff;
+    color: var(--ui-ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+
+  .tb-btn:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+  }
+
+  .plate {
+    max-width: 1580px;
+    margin: 18px auto 30px;
+    padding: 22px 24px 20px;
+    background: var(--paper-bg);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  }
+
+  .fig-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 24px;
+    align-items: start;
+  }
+
+  body.layout-1x4 .plate {
+    max-width: 860px;
+  }
+
+  body.layout-1x4 .fig-grid {
+    grid-template-columns: 1fr;
+    gap: 30px;
+  }
+
+  @media (max-width: 920px) {
+    .fig-grid {
+      grid-template-columns: 1fr;
+    }
+    .plate {
+      margin: 10px;
+      padding: 14px;
+    }
+  }
+
+  .fig-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: #ffffff;
+    border: 1px solid #e2e6ec;
+    padding: 8px 8px 14px;
+  }
+
+  body.theme-bw .fig-card {
+    border-color: #c8c8c8;
+  }
+
+  .fig-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    z-index: 5;
+  }
+
+  .fig-card:hover .fig-actions,
+  .fig-card:focus-within .fig-actions {
+    opacity: 1;
+  }
+
+  .fig-actions button {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.96);
+    color: #334155;
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    cursor: pointer;
+  }
+
+  .fig-actions button:hover {
+    background: #1e293b;
+    color: #ffffff;
+    border-color: #1e293b;
+  }
+
+  .fig-stage {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+
+  .dp-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    shape-rendering: geometricPrecision;
+    text-rendering: geometricPrecision;
+  }
+
+  .fig-caption {
+    margin-top: 8px;
+    font-family: "Noto Serif CJK SC", "Songti SC", "SimSun", "DejaVu Serif", "Times New Roman", Georgia, serif;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: #111827;
+    letter-spacing: 0.02em;
+    text-align: center;
+  }
+
+  /* Compact standard schematic symbol key */
+  .legend-bar {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e7eb;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 10px 26px;
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    color: #334155;
+  }
+
+  body.theme-bw .legend-bar {
+    color: #000000;
+    border-top-color: #cccccc;
+  }
+
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .leg-item svg {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .plate-caption {
+    margin-top: 12px;
+    text-align: center;
+    font-family: "Noto Serif CJK SC", "Songti SC", "SimSun", "DejaVu Serif", "Times New Roman", Georgia, serif;
+    font-size: 16px;
+    font-weight: 700;
+    color: #111827;
+    letter-spacing: 0.03em;
+  }
+
+  /* Color theme SVG rules */
+  body.theme-color .dp-svg .svg-bg { fill: #ffffff; }
+  body.theme-color .dp-svg .reg,
+  body.theme-color .leg-svg .reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.8; }
+  body.theme-color .dp-svg .rf { fill: #e3ecf6; stroke: #1a2433; stroke-width: 1.9; }
+  body.theme-color .dp-svg .unit { fill: #f2f5f9; stroke: #1a2433; stroke-width: 1.75; }
+  body.theme-color .dp-svg .ctrl-box { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.8; }
+  body.theme-color .dp-svg .mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.75; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .alu { fill: #eef3f9; stroke: #1a2433; stroke-width: 2.05; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .bus,
+  body.theme-color .leg-svg .bus { fill: #dce7f5; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .bus-halo { fill: #ffffff; stroke: #ffffff; stroke-width: 7.5; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .wire,
+  body.theme-color .leg-svg .wire { fill: none; stroke: #1a2433; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .wire.hop-arc,
+  body.theme-color .leg-svg .wire.hop-arc { stroke-linecap: butt; }
+  body.theme-color .dp-svg .wire-mem,
+  body.theme-color .leg-svg .wire-mem { fill: none; stroke: #1c5ca8; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .wire-ctrl,
+  body.theme-color .leg-svg .wire-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.3; stroke-linecap: square; stroke-linejoin: miter; }
+  body.theme-color .dp-svg .hop-halo,
+  body.theme-color .leg-svg .hop-halo { fill: none; stroke: #ffffff; stroke-width: 5.5; stroke-linecap: butt; }
+  body.theme-color .dp-svg .arrow,
+  body.theme-color .leg-svg .arrow { fill: #1a2433; stroke: none; }
+  body.theme-color .dp-svg .arrow-mem,
+  body.theme-color .leg-svg .arrow-mem { fill: #1c5ca8; stroke: none; }
+  body.theme-color .dp-svg .arrow-ctrl,
+  body.theme-color .leg-svg .arrow-ctrl { fill: #4b5563; stroke: none; }
+  body.theme-color .dp-svg .dot { fill: #1a2433; stroke: none; }
+  body.theme-color .dp-svg .ellipsis-dot { fill: #374151; stroke: none; }
+  body.theme-color .dp-svg .brace { fill: none; stroke: #1a2433; stroke-width: 1.35; }
+  body.theme-color .dp-svg .brace-mem { fill: none; stroke: #1c5ca8; stroke-width: 1.35; }
+  body.theme-color .dp-svg .brace-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.25; }
+  body.theme-color .dp-svg text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif; }
+  body.theme-color .dp-svg .math-var { font-family: "Helvetica Neue", Arial, "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans", sans-serif; font-style: italic; }
+  body.theme-color .dp-svg .lbl-reg { fill: #111827; font-weight: 700; }
+  body.theme-color .dp-svg .lbl-unit { fill: #111827; font-weight: 600; }
+  body.theme-color .dp-svg .lbl-ctrlbox { fill: #111827; font-weight: 600; }
+  body.theme-color .dp-svg .lbl-alu { fill: #111827; font-weight: 700; letter-spacing: 0.4px; }
+  body.theme-color .dp-svg .lbl-mux { fill: #111827; font-weight: 700; }
+  body.theme-color .dp-svg .lbl-bus { fill: #111827; font-weight: 700; }
+  body.theme-color .dp-svg .lbl-port { fill: #334155; font-weight: 600; }
+  body.theme-color .dp-svg .lbl-port-alu { fill: #1f2937; font-weight: 700; }
+  body.theme-color .dp-svg .lbl-idx { fill: #475569; font-weight: 600; }
+  body.theme-color .dp-svg .lbl-sub { fill: #334155; font-weight: 500; }
+  body.theme-color .dp-svg .lbl-sig { fill: #1f2937; font-weight: 500; }
+  body.theme-color .dp-svg .lbl-ctrl { fill: #374151; font-weight: 500; }
+  body.theme-color .dp-svg .lbl-ctrl-sm { fill: #374151; font-weight: 500; }
+  body.theme-color .dp-svg .lbl-mem { fill: #154c8f; font-weight: 600; }
+  body.theme-color .dp-svg .lbl-mem-title { fill: #154c8f; font-weight: 700; }
+
+  /* B&W monochrome print theme */
+  body.theme-bw .dp-svg .svg-bg { fill: #ffffff; }
+  body.theme-bw .dp-svg .reg,
+  body.theme-bw .leg-svg .reg { fill: #ffffff; stroke: #000000; stroke-width: 1.8; }
+  body.theme-bw .dp-svg .rf { fill: #f4f4f4; stroke: #000000; stroke-width: 1.9; }
+  body.theme-bw .dp-svg .unit { fill: #fafafa; stroke: #000000; stroke-width: 1.75; }
+  body.theme-bw .dp-svg .ctrl-box { fill: #f7f7f7; stroke: #000000; stroke-width: 1.8; }
+  body.theme-bw .dp-svg .mux { fill: #ffffff; stroke: #000000; stroke-width: 1.75; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .alu { fill: #f5f5f5; stroke: #000000; stroke-width: 2.05; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .bus,
+  body.theme-bw .leg-svg .bus { fill: #efefef; stroke: #000000; stroke-width: 1.65; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .bus-halo { fill: #ffffff; stroke: #ffffff; stroke-width: 7.5; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .wire,
+  body.theme-bw .leg-svg .wire { fill: none; stroke: #000000; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .wire.hop-arc,
+  body.theme-bw .leg-svg .wire.hop-arc { stroke-linecap: butt; }
+  body.theme-bw .dp-svg .wire-mem,
+  body.theme-bw .leg-svg .wire-mem { fill: none; stroke: #000000; stroke-width: 2.15; stroke-linecap: square; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .wire-ctrl,
+  body.theme-bw .leg-svg .wire-ctrl { fill: none; stroke: #222222; stroke-width: 1.25; stroke-dasharray: 4.5,2.5; stroke-linecap: butt; stroke-linejoin: miter; }
+  body.theme-bw .dp-svg .hop-halo,
+  body.theme-bw .leg-svg .hop-halo { fill: none; stroke: #ffffff; stroke-width: 5.5; stroke-linecap: butt; }
+  body.theme-bw .dp-svg .arrow,
+  body.theme-bw .leg-svg .arrow { fill: #000000; stroke: none; }
+  body.theme-bw .dp-svg .arrow-mem,
+  body.theme-bw .leg-svg .arrow-mem { fill: #000000; stroke: none; }
+  body.theme-bw .dp-svg .arrow-ctrl,
+  body.theme-bw .leg-svg .arrow-ctrl { fill: #222222; stroke: none; }
+  body.theme-bw .dp-svg .dot { fill: #000000; stroke: none; }
+  body.theme-bw .dp-svg .ellipsis-dot { fill: #000000; stroke: none; }
+  body.theme-bw .dp-svg .brace { fill: none; stroke: #000000; stroke-width: 1.3; }
+  body.theme-bw .dp-svg .brace-mem { fill: none; stroke: #000000; stroke-width: 1.35; }
+  body.theme-bw .dp-svg .brace-ctrl { fill: none; stroke: #222222; stroke-width: 1.2; }
+  body.theme-bw .dp-svg text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif; fill: #000000; }
+  body.theme-bw .dp-svg .math-var { font-family: "Helvetica Neue", Arial, "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans", sans-serif; font-style: italic; }
+  body.theme-bw .dp-svg .lbl-reg,
+  body.theme-bw .dp-svg .lbl-alu,
+  body.theme-bw .dp-svg .lbl-mux,
+  body.theme-bw .dp-svg .lbl-bus,
+  body.theme-bw .dp-svg .lbl-port-alu,
+  body.theme-bw .dp-svg .lbl-mem-title { font-weight: 700; }
+  body.theme-bw .dp-svg .lbl-unit,
+  body.theme-bw .dp-svg .lbl-ctrlbox,
+  body.theme-bw .dp-svg .lbl-port,
+  body.theme-bw .dp-svg .lbl-idx,
+  body.theme-bw .dp-svg .lbl-mem { font-weight: 600; }
+  body.theme-bw .dp-svg .lbl-sub,
+  body.theme-bw .dp-svg .lbl-sig,
+  body.theme-bw .dp-svg .lbl-ctrl,
+  body.theme-bw .dp-svg .lbl-ctrl-sm { font-weight: 500; }
+
+  @media print {
+    .no-print { display: none !important; }
+    html, body { background: #ffffff !important; }
+    .plate {
+      margin: 0;
+      padding: 5mm;
+      border: none;
+      box-shadow: none;
+      max-width: 100%;
+    }
+    .fig-card {
+      border: 0.6pt solid #d0d5dd;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .fig-grid {
+      gap: 6mm 7mm;
+    }
+  }
+</style>
+</head>
+<body class="theme-color layout-2x2">
+  <header class="toolbar no-print">
+    <div class="tb-group">
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" id="btn-zh" class="active" onclick="setLang('zh')">中文</button>
+        <button type="button" id="btn-en" onclick="setLang('en')">English</button>
+      </div>
+      <div class="seg" role="group" aria-label="Layout">
+        <button type="button" id="btn-2x2" class="active" onclick="setLayout('2x2')">2×2</button>
+        <button type="button" id="btn-1x4" onclick="setLayout('1x4')">1×4</button>
+      </div>
+      <div class="seg" role="group" aria-label="Color Mode">
+        <button type="button" id="btn-color" class="active" onclick="setTheme('color')" data-zh="学术蓝灰" data-en="Academic">学术蓝灰</button>
+        <button type="button" id="btn-bw" onclick="setTheme('bw')" data-zh="黑白印刷" data-en="B&amp;W Print">黑白印刷</button>
+      </div>
+    </div>
+    <div class="tb-group">
+      <button type="button" class="tb-btn" onclick="exportAllSVG()" data-zh="导出全部 SVG" data-en="Export All SVG">导出全部 SVG</button>
+      <button type="button" class="tb-btn" onclick="window.print()" data-zh="打印 / PDF" data-en="Print / PDF">打印 / PDF</button>
+    </div>
+  </header>
+
+  <main class="plate">
+    <div class="fig-grid">
+      
+      <figure class="fig-card" data-fig="a">
+        <div class="fig-actions no-print">
+          <button type="button" onclick="exportSVG('svg-a', 'datapath_a_non_bus')" title="Export SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-a', 'datapath_a_non_bus', 3)" title="Export 3× PNG (300 DPI)">PNG</button>
+        </div>
+        <div class="fig-stage">
+          <svg id="svg-a" class="dp-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 792" width="780" height="792">
+  <rect class="svg-bg" x="0" y="0" width="780" height="792"/>
+  <g class="layer-wires">
+    <path class="wire" d="M 700.00,300.00 L 742.00,300.00 L 742.00,58.00 L 40.00,58.00 L 40.00,420.00 L 126.00,420.00 L 126.00,436.94"/>
+    <polygon class="arrow" points="126.00,444.00 122.00,434.20 130.00,434.20"/>
+    <path class="wire" d="M 40.00,220.00 L 64.94,220.00"/>
+    <polygon class="arrow" points="72.00,220.00 62.20,224.00 62.20,216.00"/>
+    <path class="wire" d="M 248.00,58.00 L 248.00,252.00 L 270.94,252.00"/>
+    <polygon class="arrow" points="278.00,252.00 268.20,256.00 268.20,248.00"/>
+    <path class="wire" d="M 122.00,124.00 L 57.00,124.00 L 57.00,190.00 L 64.94,190.00"/>
+    <polygon class="arrow" points="72.00,190.00 62.20,194.00 62.20,186.00"/>
+    <path class="wire-ctrl" d="M 92.00,257.00 L 92.00,235.90"/>
+    <polygon class="arrow-ctrl" points="92.00,230.00 95.30,238.20 88.70,238.20"/>
+    <path class="wire" d="M 112.00,205.00 L 128.94,205.00"/>
+    <polygon class="arrow" points="136.00,205.00 126.20,209.00 126.20,201.00"/>
+    <path class="wire" d="M 179.00,182.00 L 179.00,155.06"/>
+    <polygon class="arrow" points="179.00,148.00 183.00,157.80 175.00,157.80"/>
+    <path class="wire" d="M 179.00,228.00 L 179.00,436.94"/>
+    <polygon class="arrow" points="179.00,444.00 175.00,434.20 183.00,434.20"/>
+    <path class="wire" d="M 222.00,205.00 L 240.80,205.00 M 255.20,205.00 L 500.94,205.00"/>
+    <polygon class="arrow" points="508.00,205.00 498.20,209.00 498.20,201.00"/>
+    <path class="wire-ctrl" d="M 72.00,462.00 L 105.10,462.00"/>
+    <polygon class="arrow-ctrl" points="111.00,462.00 102.80,465.30 102.80,458.70"/>
+    <path class="wire" d="M 152.00,480.00 L 152.00,506.94"/>
+    <polygon class="arrow" points="152.00,514.00 148.00,504.20 156.00,504.20"/>
+    <path class="wire-mem" d="M 152.00,560.00 L 152.00,684.44"/>
+    <polygon class="arrow-mem" points="152.00,692.00 147.70,681.50 156.30,681.50"/>
+    <path class="wire-mem" d="M 292.00,567.56 L 292.00,684.44"/>
+    <polygon class="arrow-mem" points="292.00,560.00 296.30,570.50 287.70,570.50"/>
+    <polygon class="arrow-mem" points="292.00,692.00 287.70,681.50 296.30,681.50"/>
+    <path class="brace-mem" d="M 108.00,730.00 C 108.00,736.24 118.00,736.24 122.00,736.24 L 211.00,736.24 C 220.00,736.24 222.00,740.50 222.00,742.00 C 222.00,740.50 224.00,736.24 233.00,736.24 L 322.00,736.24 C 326.00,736.24 336.00,736.24 336.00,730.00"/>
+    <path class="wire" d="M 264.00,514.00 L 264.00,288.00 L 270.94,288.00"/>
+    <polygon class="arrow" points="278.00,288.00 268.20,292.00 268.20,284.00"/>
+    <path class="wire" d="M 346.00,527.00 L 364.00,527.00 L 364.00,390.00 L 498.94,390.00"/>
+    <polygon class="arrow" points="506.00,390.00 496.20,394.00 496.20,386.00"/>
+    <path class="wire" d="M 346.00,545.00 L 380.94,545.00"/>
+    <polygon class="arrow" points="388.00,545.00 378.20,549.00 378.20,541.00"/>
+    <path class="wire-ctrl" d="M 298.00,325.00 L 298.00,303.90"/>
+    <polygon class="arrow-ctrl" points="298.00,298.00 301.30,306.20 294.70,306.20"/>
+    <path class="wire" d="M 318.00,270.00 L 336.94,270.00"/>
+    <polygon class="arrow" points="344.00,270.00 334.20,274.00 334.20,266.00"/>
+    <path class="wire" d="M 468.00,247.00 L 500.94,247.00"/>
+    <polygon class="arrow" points="508.00,247.00 498.20,251.00 498.20,243.00"/>
+    <path class="wire" d="M 468.00,307.00 L 483.00,307.00 L 483.00,362.00 L 498.94,362.00"/>
+    <polygon class="arrow" points="506.00,362.00 496.20,366.00 496.20,358.00"/>
+    <path class="wire" d="M 483.00,362.00 L 320.00,362.00 L 320.00,506.94"/>
+    <polygon class="arrow" points="320.00,514.00 316.00,504.20 324.00,504.20"/>
+    <path class="wire-ctrl" d="M 529.00,162.00 L 529.00,189.60"/>
+    <polygon class="arrow-ctrl" points="529.00,195.50 525.70,187.30 532.30,187.30"/>
+    <path class="wire" d="M 550.00,226.00 L 578.94,226.00"/>
+    <polygon class="arrow" points="586.00,226.00 576.20,230.00 576.20,222.00"/>
+    <path class="wire-ctrl" d="M 529.00,320.00 L 529.00,345.60"/>
+    <polygon class="arrow-ctrl" points="529.00,351.50 525.70,343.30 532.30,343.30"/>
+    <path class="wire" d="M 552.00,390.00 L 578.94,390.00"/>
+    <polygon class="arrow" points="586.00,390.00 576.20,394.00 576.20,386.00"/>
+    <path class="wire-ctrl" d="M 622.00,152.00 L 622.00,188.83"/>
+    <polygon class="arrow-ctrl" points="622.00,194.74 618.70,186.54 625.30,186.54"/>
+    <path class="wire-ctrl" d="M 646.00,152.00 L 646.00,195.99"/>
+    <polygon class="arrow-ctrl" points="646.00,201.89 642.70,193.69 649.30,193.69"/>
+    <path class="wire-ctrl" d="M 670.00,152.00 L 670.00,203.15"/>
+    <polygon class="arrow-ctrl" points="670.00,209.05 666.70,200.85 673.30,200.85"/>
+    <path class="wire-ctrl" d="M 648.00,444.00 L 648.00,403.41"/>
+    <polygon class="arrow-ctrl" points="648.00,397.51 651.30,405.71 644.70,405.71"/>
+    <path class="wire" d="M 472.00,545.00 L 516.94,545.00"/>
+    <polygon class="arrow" points="524.00,545.00 514.20,549.00 514.20,541.00"/>
+    <path class="wire" d="M 560.00,502.00 L 560.00,468.00 L 488.00,468.00 L 488.00,418.00 L 498.94,418.00"/>
+    <polygon class="arrow" points="506.00,418.00 496.20,422.00 496.20,414.00"/>
+    <path class="wire-ctrl" d="M 571.00,588.00 L 571.00,639.52"/>
+    <polygon class="arrow-ctrl" points="571.00,646.00 567.50,637.00 574.50,637.00"/>
+    <path class="wire-ctrl" d="M 663.00,588.00 L 663.00,639.52"/>
+    <polygon class="arrow-ctrl" points="663.00,646.00 659.50,637.00 666.50,637.00"/>
+  </g>
+  <g class="layer-bridges">
+    <path class="hop-halo" d="M 240.80,205.00 A 7.20,7.20 0 0 1 255.20,205.00"/>
+    <path class="wire hop-arc" d="M 240.80,205.00 A 7.20,7.20 0 0 1 255.20,205.00"/>
+  </g>
+  <g class="layer-boxes">
+    <rect class="unit" x="122.00" y="100.00" width="114.00" height="48.00" rx="1.20"/>
+    <polygon class="mux" points="72.00,174.00 112.00,186.00 112.00,224.00 72.00,236.00"/>
+    <rect class="reg" x="136.00" y="182.00" width="86.00" height="46.00" rx="1.20"/>
+    <polygon class="mux" points="104.00,444.00 200.00,444.00 186.00,480.00 118.00,480.00"/>
+    <rect class="reg" x="98.00" y="514.00" width="108.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="238.00" y="514.00" width="108.00" height="46.00" rx="1.20"/>
+    <polygon class="mux" points="278.00,236.00 318.00,248.00 318.00,292.00 278.00,304.00"/>
+    <rect class="rf" x="344.00" y="224.00" width="124.00" height="108.00" rx="1.20"/>
+    <polygon class="mux" points="508.00,189.00 550.00,202.00 550.00,250.00 508.00,263.00"/>
+    <polygon class="mux" points="506.00,344.00 552.00,359.00 552.00,421.00 506.00,436.00"/>
+    <polygon class="alu" points="586.00,184.00 700.00,218.00 700.00,382.00 586.00,416.00 586.00,319.00 607.00,300.00 586.00,281.00"/>
+    <rect class="reg" x="388.00" y="522.00" width="84.00" height="46.00" rx="1.20"/>
+    <rect class="ctrl-box" x="524.00" y="502.00" width="186.00" height="86.00" rx="1.20"/>
+  </g>
+  <g class="layer-dots">
+    <circle class="dot" cx="40.00" cy="220.00" r="3.60"/>
+    <circle class="dot" cx="248.00" cy="58.00" r="3.60"/>
+    <circle class="dot" cx="483.00" cy="362.00" r="3.60"/>
+  </g>
+  <g class="layer-labels">
+    <text class="lbl-sig" x="496.00" y="45.00" text-anchor="middle" font-size="14.5" data-zh="ALU 结果通路" data-en="ALU result path">ALU 结果通路</text>
+    <text class="lbl-unit" x="179.00" text-anchor="middle" font-size="15" font-weight="600" data-i18n-html="1" data-zh="&lt;tspan x=&quot;179.00&quot; y=&quot;129.10&quot;&gt;增量器 (+4)&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;179.00&quot; y=&quot;120.60&quot;&gt;Incrementer&lt;/tspan&gt;&lt;tspan x=&quot;179.00&quot; y=&quot;137.60&quot;&gt;(+4)&lt;/tspan&gt;"><tspan x="179.00" y="129.10">增量器 (+4)</tspan></text>
+    <text class="lbl-mux" x="94.00" y="209.00" text-anchor="middle" font-size="12">MUX</text>
+    <text class="lbl-idx" x="76.50" y="193.50" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="76.50" y="224.50" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-ctrl" x="92.00" y="274.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-reg" x="179.00" y="211.50" text-anchor="middle" font-size="18">PC</text>
+    <text class="lbl-mux" x="152.00" y="469.00" text-anchor="middle" font-size="13">MUX</text>
+    <text class="lbl-idx" x="126.00" y="457.00" text-anchor="middle" font-size="10.5">1</text>
+    <text class="lbl-idx" x="179.00" y="457.00" text-anchor="middle" font-size="10.5">0</text>
+    <text class="lbl-ctrl" x="66.00" y="467.00" text-anchor="end" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-reg" x="152.00" y="543.50" text-anchor="middle" font-size="18">MAR</text>
+    <text class="lbl-mem" x="152.00" y="717.00" text-anchor="middle" font-size="14.5" data-zh="地址线" data-en="Address lines">地址线</text>
+    <text class="lbl-reg" x="292.00" y="543.50" text-anchor="middle" font-size="18">MDR</text>
+    <text class="lbl-mem" x="292.00" y="717.00" text-anchor="middle" font-size="14.5" data-zh="数据线" data-en="Data lines">数据线</text>
+    <text class="lbl-mem-title" x="222.00" y="765.00" text-anchor="middle" font-size="15" data-zh="存储总线" data-en="Memory bus">存储总线</text>
+    <text class="lbl-mux" x="300.00" y="274.00" text-anchor="middle" font-size="12">MUX</text>
+    <text class="lbl-idx" x="282.50" y="255.50" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="282.50" y="292.50" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-ctrl" x="298.00" y="342.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-reg" x="406.00" text-anchor="middle" font-size="17" font-weight="700" data-i18n-html="1" data-zh="&lt;tspan x=&quot;406.00&quot; y=&quot;271.78&quot;&gt;寄存器堆&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;406.00&quot; y=&quot;261.78&quot;&gt;Register&lt;/tspan&gt;&lt;tspan x=&quot;406.00&quot; y=&quot;281.78&quot;&gt;file&lt;/tspan&gt;"><tspan x="406.00" y="271.78">寄存器堆</tspan></text>
+    <text class="lbl-sub" x="406.00" y="300.00" text-anchor="middle" font-size="13.5" data-i18n-html="1" data-zh="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)" data-en="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)">R0–R(<tspan class="math-var">n</tspan>−1)</text>
+    <text class="lbl-port" x="350.00" y="274.00" text-anchor="start" font-size="11.5">WD</text>
+    <text class="lbl-port" x="462.00" y="251.00" text-anchor="end" font-size="11.5">RA</text>
+    <text class="lbl-port" x="462.00" y="311.00" text-anchor="end" font-size="11.5">RB</text>
+    <text class="lbl-mux" x="531.00" y="230.00" text-anchor="middle" font-size="12">MUX</text>
+    <text class="lbl-idx" x="513.00" y="209.00" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="513.00" y="251.00" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-ctrl" x="529.00" y="152.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-mux" x="533.00" y="394.00" text-anchor="middle" font-size="11.8">MUX</text>
+    <text class="lbl-idx" x="511.00" y="366.00" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="511.00" y="394.00" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-idx" x="511.00" y="422.00" text-anchor="start" font-size="10.5">2</text>
+    <text class="lbl-ctrl" x="529.00" y="310.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-alu" x="649.00" y="308.00" text-anchor="middle" font-size="22">ALU</text>
+    <text class="lbl-port-alu" x="602.00" y="232.00" text-anchor="middle" font-size="15">A</text>
+    <text class="lbl-port-alu" x="602.00" y="396.00" text-anchor="middle" font-size="15">B</text>
+    <text class="lbl-port-alu" x="683.00" y="306.00" text-anchor="middle" font-size="15">R</text>
+    <text class="lbl-ctrl" x="646.00" text-anchor="middle" font-size="14" data-i18n-html="1" data-zh="&lt;tspan x=&quot;646.00&quot; y=&quot;132.76&quot;&gt;ALU 控制线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;646.00&quot; y=&quot;124.26&quot;&gt;ALU control&lt;/tspan&gt;&lt;tspan x=&quot;646.00&quot; y=&quot;141.26&quot;&gt;lines&lt;/tspan&gt;"><tspan x="646.00" y="132.76">ALU 控制线</tspan></text>
+    <text class="lbl-ctrl" x="648.00" y="463.00" text-anchor="middle" font-size="13.5" data-zh="进位输入" data-en="Carry-in">进位输入</text>
+    <text class="lbl-reg" x="430.00" y="551.50" text-anchor="middle" font-size="18">IR</text>
+    <text class="lbl-ctrlbox" x="617.00" text-anchor="middle" font-size="16" font-weight="600" data-i18n-html="1" data-zh="&lt;tspan x=&quot;617.00&quot; y=&quot;539.44&quot;&gt;指令译码器与&lt;/tspan&gt;&lt;tspan x=&quot;617.00&quot; y=&quot;561.44&quot;&gt;控制逻辑&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;617.00&quot; y=&quot;539.44&quot;&gt;Instruction decoder&lt;/tspan&gt;&lt;tspan x=&quot;617.00&quot; y=&quot;561.44&quot;&gt;and control logic&lt;/tspan&gt;"><tspan x="617.00" y="539.44">指令译码器与</tspan><tspan x="617.00" y="561.44">控制逻辑</tspan></text>
+    <text class="lbl-sig" x="480.00" y="456.00" text-anchor="end" font-size="13.5" data-zh="立即数 / 偏移" data-en="Imm / Offset">立即数 / 偏移</text>
+    <circle class="ellipsis-dot" cx="601.00" cy="618.00" r="2.30"/>
+    <circle class="ellipsis-dot" cx="617.00" cy="618.00" r="2.30"/>
+    <circle class="ellipsis-dot" cx="633.00" cy="618.00" r="2.30"/>
+    <text class="lbl-ctrl" x="617.00" y="672.00" text-anchor="middle" font-size="14.5" data-zh="控制信号" data-en="Control signals">控制信号</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(a) 无总线（专用）数据通路" data-en="(a) Non-Bus (Dedicated) Datapath">(a) 无总线（专用）数据通路</figcaption>
+      </figure>
+      <figure class="fig-card" data-fig="b">
+        <div class="fig-actions no-print">
+          <button type="button" onclick="exportSVG('svg-b', 'datapath_b_single_bus')" title="Export SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-b', 'datapath_b_single_bus', 3)" title="Export 3× PNG (300 DPI)">PNG</button>
+        </div>
+        <div class="fig-stage">
+          <svg id="svg-b" class="dp-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 792" width="780" height="792">
+  <rect class="svg-bg" x="0" y="0" width="780" height="792"/>
+  <g class="layer-buses">
+    <polygon class="bus" points="442.00,66.00 465.00,92.00 454.00,92.00 454.00,728.00 465.00,728.00 442.00,754.00 419.00,728.00 430.00,728.00 430.00,92.00 419.00,92.00"/>
+  </g>
+  <g class="layer-wires">
+    <path class="wire" d="M 359.06,125.00 L 422.94,125.00"/>
+    <polygon class="arrow" points="352.00,125.00 361.80,121.00 361.80,129.00"/>
+    <polygon class="arrow" points="430.00,125.00 420.20,129.00 420.20,121.00"/>
+    <path class="wire" d="M 430.00,209.00 L 359.06,209.00"/>
+    <polygon class="arrow" points="352.00,209.00 361.80,205.00 361.80,213.00"/>
+    <path class="wire-mem" d="M 204.00,209.00 L 127.56,209.00"/>
+    <polygon class="arrow-mem" points="120.00,209.00 130.50,204.70 130.50,213.30"/>
+    <path class="wire" d="M 359.06,295.00 L 422.94,295.00"/>
+    <polygon class="arrow" points="352.00,295.00 361.80,291.00 361.80,299.00"/>
+    <polygon class="arrow" points="430.00,295.00 420.20,299.00 420.20,291.00"/>
+    <path class="wire-mem" d="M 127.56,295.00 L 196.44,295.00"/>
+    <polygon class="arrow-mem" points="120.00,295.00 130.50,290.70 130.50,299.30"/>
+    <polygon class="arrow-mem" points="204.00,295.00 193.50,299.30 193.50,290.70"/>
+    <path class="brace-mem" d="M 112.00,204.00 C 105.50,204.00 105.50,212.00 105.50,215.20 L 105.50,243.20 C 105.50,250.40 101.00,252.00 99.00,252.00 C 101.00,252.00 105.50,253.60 105.50,260.80 L 105.50,288.80 C 105.50,292.00 105.50,300.00 112.00,300.00"/>
+    <path class="wire" d="M 430.00,383.00 L 359.06,383.00"/>
+    <polygon class="arrow" points="352.00,383.00 361.80,379.00 361.80,387.00"/>
+    <path class="wire" d="M 182.00,432.00 L 182.00,450.94"/>
+    <polygon class="arrow" points="182.00,458.00 178.00,448.20 186.00,448.20"/>
+    <path class="wire" d="M 266.00,406.00 L 266.00,450.94"/>
+    <polygon class="arrow" points="266.00,458.00 262.00,448.20 270.00,448.20"/>
+    <path class="wire-ctrl" d="M 108.00,477.00 L 152.38,477.00"/>
+    <polygon class="arrow-ctrl" points="158.50,477.00 150.00,480.40 150.00,473.60"/>
+    <path class="wire" d="M 224.00,496.00 L 224.00,526.94"/>
+    <polygon class="arrow" points="224.00,534.00 220.00,524.20 228.00,524.20"/>
+    <path class="wire" d="M 430.00,502.00 L 322.00,502.00 L 322.00,526.94"/>
+    <polygon class="arrow" points="322.00,534.00 318.00,524.20 326.00,524.20"/>
+    <path class="wire-ctrl" d="M 118.00,552.00 L 166.10,552.00"/>
+    <polygon class="arrow-ctrl" points="172.00,552.00 163.80,555.30 163.80,548.70"/>
+    <path class="wire-ctrl" d="M 118.00,575.00 L 173.76,575.00"/>
+    <polygon class="arrow-ctrl" points="179.67,575.00 171.47,578.30 171.47,571.70"/>
+    <path class="wire-ctrl" d="M 118.00,622.00 L 189.43,622.00"/>
+    <polygon class="arrow-ctrl" points="195.33,622.00 187.13,625.30 187.13,618.70"/>
+    <path class="brace-ctrl" d="M 112.00,546.00 C 106.00,546.00 106.00,554.00 106.00,557.20 L 106.00,577.20 C 106.00,584.40 102.00,586.00 100.00,586.00 C 102.00,586.00 106.00,587.60 106.00,594.80 L 106.00,614.80 C 106.00,618.00 106.00,626.00 112.00,626.00"/>
+    <path class="wire-ctrl" d="M 392.00,610.00 L 392.00,588.00 L 365.90,588.00"/>
+    <polygon class="arrow-ctrl" points="360.00,588.00 368.20,584.70 368.20,591.30"/>
+    <path class="wire" d="M 272.00,636.00 L 272.00,668.94"/>
+    <polygon class="arrow" points="272.00,676.00 268.00,666.20 276.00,666.20"/>
+    <path class="wire" d="M 346.00,699.00 L 422.94,699.00"/>
+    <polygon class="arrow" points="430.00,699.00 420.20,703.00 420.20,695.00"/>
+    <path class="wire-ctrl" d="M 581.00,144.00 L 581.00,102.48"/>
+    <polygon class="arrow-ctrl" points="581.00,96.00 584.50,105.00 577.50,105.00"/>
+    <path class="wire-ctrl" d="M 677.00,144.00 L 677.00,102.48"/>
+    <polygon class="arrow-ctrl" points="677.00,96.00 680.50,105.00 673.50,105.00"/>
+    <path class="wire" d="M 536.00,204.00 L 461.06,204.00"/>
+    <polygon class="arrow" points="454.00,204.00 463.80,200.00 463.80,208.00"/>
+    <path class="wire" d="M 454.00,341.00 L 536.94,341.00"/>
+    <polygon class="arrow" points="544.00,341.00 534.20,345.00 534.20,337.00"/>
+    <path class="wire" d="M 629.00,318.00 L 629.00,271.06"/>
+    <polygon class="arrow" points="629.00,264.00 633.00,273.80 625.00,273.80"/>
+    <path class="wire" d="M 461.06,443.00 L 536.94,443.00"/>
+    <polygon class="arrow" points="454.00,443.00 463.80,439.00 463.80,447.00"/>
+    <polygon class="arrow" points="544.00,443.00 534.20,447.00 534.20,439.00"/>
+    <path class="wire" d="M 461.06,585.00 L 536.94,585.00"/>
+    <polygon class="arrow" points="454.00,585.00 463.80,581.00 463.80,589.00"/>
+    <polygon class="arrow" points="544.00,585.00 534.20,589.00 534.20,581.00"/>
+    <path class="wire" d="M 461.06,677.00 L 536.94,677.00"/>
+    <polygon class="arrow" points="454.00,677.00 463.80,673.00 463.80,681.00"/>
+    <polygon class="arrow" points="544.00,677.00 534.20,681.00 534.20,673.00"/>
+  </g>
+  <g class="layer-boxes">
+    <rect class="reg" x="204.00" y="102.00" width="148.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="204.00" y="186.00" width="148.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="204.00" y="272.00" width="148.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="204.00" y="360.00" width="148.00" height="46.00" rx="1.20"/>
+    <polygon class="mux" points="150.00,458.00 298.00,458.00 281.00,496.00 167.00,496.00"/>
+    <polygon class="alu" points="166.00,534.00 253.00,534.00 272.00,555.00 291.00,534.00 378.00,534.00 344.00,636.00 200.00,636.00"/>
+    <rect class="reg" x="198.00" y="676.00" width="148.00" height="46.00" rx="1.20"/>
+    <rect class="ctrl-box" x="536.00" y="144.00" width="186.00" height="120.00" rx="1.20"/>
+    <rect class="reg" x="544.00" y="318.00" width="170.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="544.00" y="420.00" width="170.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="544.00" y="562.00" width="170.00" height="46.00" rx="1.20"/>
+    <rect class="reg" x="544.00" y="654.00" width="170.00" height="46.00" rx="1.20"/>
+  </g>
+  <g class="layer-labels">
+    <text class="lbl-bus" x="442.00" text-anchor="middle" font-size="17" font-weight="700" data-i18n-html="1" data-zh="&lt;tspan x=&quot;442.00&quot; y=&quot;43.78&quot;&gt;内部处理器总线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;442.00&quot; y=&quot;33.78&quot;&gt;Internal processor&lt;/tspan&gt;&lt;tspan x=&quot;442.00&quot; y=&quot;53.78&quot;&gt;bus&lt;/tspan&gt;"><tspan x="442.00" y="43.78">内部处理器总线</tspan></text>
+    <text class="lbl-reg" x="278.00" y="131.50" text-anchor="middle" font-size="18">PC</text>
+    <text class="lbl-reg" x="278.00" y="215.50" text-anchor="middle" font-size="18">MAR</text>
+    <text class="lbl-mem" x="160.00" text-anchor="middle" font-size="14" data-i18n-html="1" data-zh="&lt;tspan x=&quot;160.00&quot; y=&quot;188.76&quot;&gt;地址线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;160.00&quot; y=&quot;180.51&quot;&gt;Address&lt;/tspan&gt;&lt;tspan x=&quot;160.00&quot; y=&quot;197.01&quot;&gt;lines&lt;/tspan&gt;"><tspan x="160.00" y="188.76">地址线</tspan></text>
+    <text class="lbl-reg" x="278.00" y="301.50" text-anchor="middle" font-size="18">MDR</text>
+    <text class="lbl-mem" x="160.00" text-anchor="middle" font-size="14" data-i18n-html="1" data-zh="&lt;tspan x=&quot;160.00&quot; y=&quot;327.76&quot;&gt;数据线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;160.00&quot; y=&quot;319.51&quot;&gt;Data&lt;/tspan&gt;&lt;tspan x=&quot;160.00&quot; y=&quot;336.01&quot;&gt;lines&lt;/tspan&gt;"><tspan x="160.00" y="327.76">数据线</tspan></text>
+    <text class="lbl-mem-title" x="56.00" text-anchor="middle" font-size="15" data-i18n-html="1" data-zh="&lt;tspan x=&quot;56.00&quot; y=&quot;257.10&quot;&gt;存储总线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;56.00&quot; y=&quot;247.60&quot;&gt;Memory&lt;/tspan&gt;&lt;tspan x=&quot;56.00&quot; y=&quot;266.60&quot;&gt;bus&lt;/tspan&gt;"><tspan x="56.00" y="257.10">存储总线</tspan></text>
+    <text class="lbl-reg" x="278.00" y="389.50" text-anchor="middle" font-size="18">Y</text>
+    <text class="lbl-mux" x="224.00" y="483.50" text-anchor="middle" font-size="14.5">MUX</text>
+    <text class="lbl-idx" x="182.00" y="471.50" text-anchor="middle" font-size="11">0</text>
+    <text class="lbl-idx" x="266.00" y="471.50" text-anchor="middle" font-size="11">1</text>
+    <text class="lbl-sig" x="168.00" y="425.00" text-anchor="middle" font-size="14.5" data-zh="常量 4" data-en="Constant 4">常量 4</text>
+    <text class="lbl-ctrl" x="101.00" y="482.00" text-anchor="end" font-size="14" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-alu" x="272.00" y="603.00" text-anchor="middle" font-size="22">ALU</text>
+    <text class="lbl-port-alu" x="224.00" y="558.00" text-anchor="middle" font-size="15">A</text>
+    <text class="lbl-port-alu" x="322.00" y="558.00" text-anchor="middle" font-size="15">B</text>
+    <text class="lbl-ctrl-sm" x="142.00" y="547.00" text-anchor="middle" font-size="13">Add</text>
+    <text class="lbl-ctrl-sm" x="142.00" y="570.00" text-anchor="middle" font-size="13">Sub</text>
+    <text class="lbl-ctrl-sm" x="142.00" y="617.00" text-anchor="middle" font-size="13">XOR</text>
+    <circle class="ellipsis-dot" cx="142.00" cy="587.70" r="1.55"/>
+    <circle class="ellipsis-dot" cx="142.00" cy="593.50" r="1.55"/>
+    <circle class="ellipsis-dot" cx="142.00" cy="599.30" r="1.55"/>
+    <text class="lbl-ctrl" x="56.00" text-anchor="middle" font-size="14" data-i18n-html="1" data-zh="&lt;tspan x=&quot;56.00&quot; y=&quot;582.01&quot;&gt;ALU&lt;/tspan&gt;&lt;tspan x=&quot;56.00&quot; y=&quot;599.51&quot;&gt;控制线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;56.00&quot; y=&quot;573.26&quot;&gt;ALU&lt;/tspan&gt;&lt;tspan x=&quot;56.00&quot; y=&quot;590.76&quot;&gt;control&lt;/tspan&gt;&lt;tspan x=&quot;56.00&quot; y=&quot;608.26&quot;&gt;lines&lt;/tspan&gt;"><tspan x="56.00" y="582.01">ALU</tspan><tspan x="56.00" y="599.51">控制线</tspan></text>
+    <text class="lbl-ctrl" x="392.00" y="630.00" text-anchor="middle" font-size="13.5" data-zh="进位输入" data-en="Carry-in">进位输入</text>
+    <text class="lbl-reg" x="272.00" y="705.50" text-anchor="middle" font-size="18">Z</text>
+    <text class="lbl-ctrl" x="629.00" y="82.00" text-anchor="middle" font-size="14.5" data-zh="控制信号" data-en="Control signals">控制信号</text>
+    <circle class="ellipsis-dot" cx="612.00" cy="120.00" r="2.30"/>
+    <circle class="ellipsis-dot" cx="629.00" cy="120.00" r="2.30"/>
+    <circle class="ellipsis-dot" cx="646.00" cy="120.00" r="2.30"/>
+    <text class="lbl-ctrlbox" x="629.00" text-anchor="middle" font-size="16.5" font-weight="600" data-i18n-html="1" data-zh="&lt;tspan x=&quot;629.00&quot; y=&quot;198.11&quot;&gt;指令译码器与&lt;/tspan&gt;&lt;tspan x=&quot;629.00&quot; y=&quot;221.11&quot;&gt;控制逻辑&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;629.00&quot; y=&quot;186.61&quot;&gt;Instruction&lt;/tspan&gt;&lt;tspan x=&quot;629.00&quot; y=&quot;209.61&quot;&gt;decoder and&lt;/tspan&gt;&lt;tspan x=&quot;629.00&quot; y=&quot;232.61&quot;&gt;control logic&lt;/tspan&gt;"><tspan x="629.00" y="198.11">指令译码器与</tspan><tspan x="629.00" y="221.11">控制逻辑</tspan></text>
+    <text class="lbl-sig" x="495.00" text-anchor="middle" font-size="12.2" data-i18n-html="1" data-zh="&lt;tspan x=&quot;495.00&quot; y=&quot;177.90&quot;&gt;立即数/&lt;/tspan&gt;&lt;tspan x=&quot;495.00&quot; y=&quot;192.40&quot;&gt;偏移&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;495.00&quot; y=&quot;177.90&quot;&gt;Imm /&lt;/tspan&gt;&lt;tspan x=&quot;495.00&quot; y=&quot;192.40&quot;&gt;Offset&lt;/tspan&gt;"><tspan x="495.00" y="177.90">立即数/</tspan><tspan x="495.00" y="192.40">偏移</tspan></text>
+    <text class="lbl-reg" x="629.00" y="347.50" text-anchor="middle" font-size="18">IR</text>
+    <text class="lbl-reg" x="629.00" y="449.50" text-anchor="middle" font-size="18">R0</text>
+    <circle class="ellipsis-dot" cx="629.00" cy="498.00" r="2.60"/>
+    <circle class="ellipsis-dot" cx="629.00" cy="514.00" r="2.60"/>
+    <circle class="ellipsis-dot" cx="629.00" cy="530.00" r="2.60"/>
+    <text class="lbl-reg" x="629.00" y="591.50" text-anchor="middle" font-size="18" data-i18n-html="1" data-zh="R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt; − 1)" data-en="R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt; − 1)">R(<tspan class="math-var">n</tspan> − 1)</text>
+    <text class="lbl-reg" x="629.00" y="683.50" text-anchor="middle" font-size="18">TEMP</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(b) 单总线数据通路" data-en="(b) Single-Bus Datapath">(b) 单总线数据通路</figcaption>
+      </figure>
+      <figure class="fig-card" data-fig="c">
+        <div class="fig-actions no-print">
+          <button type="button" onclick="exportSVG('svg-c', 'datapath_c_two_bus')" title="Export SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-c', 'datapath_c_two_bus', 3)" title="Export 3× PNG (300 DPI)">PNG</button>
+        </div>
+        <div class="fig-stage">
+          <svg id="svg-c" class="dp-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 792" width="780" height="792">
+  <rect class="svg-bg" x="0" y="0" width="780" height="792"/>
+  <g class="layer-buses">
+    <polygon class="bus" points="82.00,54.00 105.00,80.00 94.00,80.00 94.00,694.00 105.00,694.00 82.00,720.00 59.00,694.00 70.00,694.00 70.00,80.00 59.00,80.00"/>
+    <polygon class="bus" points="698.00,54.00 721.00,80.00 710.00,80.00 710.00,694.00 721.00,694.00 698.00,720.00 675.00,694.00 686.00,694.00 686.00,80.00 675.00,80.00"/>
+  </g>
+  <g class="layer-wires">
+    <path class="wire-ctrl" d="M 344.00,78.00 L 344.00,46.34"/>
+    <polygon class="arrow-ctrl" points="344.00,40.00 347.40,48.80 340.60,48.80"/>
+    <path class="wire-ctrl" d="M 436.00,78.00 L 436.00,46.34"/>
+    <polygon class="arrow-ctrl" points="436.00,40.00 439.40,48.80 432.60,48.80"/>
+    <path class="wire" d="M 274.00,106.00 L 101.06,106.00"/>
+    <polygon class="arrow" points="94.00,106.00 103.80,102.00 103.80,110.00"/>
+    <path class="wire" d="M 390.00,158.00 L 390.00,141.06"/>
+    <polygon class="arrow" points="390.00,134.00 394.00,143.80 386.00,143.80"/>
+    <path class="wire" d="M 686.00,178.00 L 481.06,178.00"/>
+    <polygon class="arrow" points="474.00,178.00 483.80,174.00 483.80,182.00"/>
+    <path class="wire" d="M 481.06,238.00 L 678.94,238.00"/>
+    <polygon class="arrow" points="474.00,238.00 483.80,234.00 483.80,242.00"/>
+    <polygon class="arrow" points="686.00,238.00 676.20,242.00 676.20,234.00"/>
+    <path class="wire" d="M 294.00,314.00 L 101.06,314.00"/>
+    <polygon class="arrow" points="94.00,314.00 103.80,310.00 103.80,318.00"/>
+    <path class="wire" d="M 486.00,298.00 L 678.94,298.00"/>
+    <polygon class="arrow" points="686.00,298.00 676.20,302.00 676.20,294.00"/>
+    <path class="wire" d="M 686.00,331.00 L 493.06,331.00"/>
+    <polygon class="arrow" points="486.00,331.00 495.80,327.00 495.80,335.00"/>
+    <path class="wire" d="M 146.00,362.00 L 146.00,392.00 L 184.94,392.00"/>
+    <polygon class="arrow" points="192.00,392.00 182.20,396.00 182.20,388.00"/>
+    <path class="wire" d="M 94.00,424.00 L 184.94,424.00"/>
+    <polygon class="arrow" points="192.00,424.00 182.20,428.00 182.20,420.00"/>
+    <path class="wire-ctrl" d="M 216.00,355.00 L 216.00,377.10"/>
+    <polygon class="arrow-ctrl" points="216.00,382.86 212.80,374.86 219.20,374.86"/>
+    <path class="wire" d="M 234.00,408.00 L 340.00,408.00 L 340.00,420.94"/>
+    <polygon class="arrow" points="340.00,428.00 336.00,418.20 344.00,418.20"/>
+    <path class="wire" d="M 686.00,408.00 L 440.00,408.00 L 440.00,420.94"/>
+    <polygon class="arrow" points="440.00,428.00 436.00,418.20 444.00,418.20"/>
+    <path class="wire-ctrl" d="M 246.00,446.00 L 286.66,446.00"/>
+    <polygon class="arrow-ctrl" points="292.28,446.00 284.48,449.10 284.48,442.90"/>
+    <path class="wire-ctrl" d="M 246.00,466.00 L 293.64,466.00"/>
+    <polygon class="arrow-ctrl" points="299.26,466.00 291.46,469.10 291.46,462.90"/>
+    <path class="wire-ctrl" d="M 246.00,503.00 L 306.55,503.00"/>
+    <polygon class="arrow-ctrl" points="312.16,503.00 304.36,506.10 304.36,499.90"/>
+    <path class="brace-ctrl" d="M 204.00,440.00 C 198.00,440.00 198.00,448.00 198.00,451.20 L 198.00,465.20 C 198.00,472.40 194.00,474.00 192.00,474.00 C 194.00,474.00 198.00,475.60 198.00,482.80 L 198.00,496.80 C 198.00,500.00 198.00,508.00 204.00,508.00"/>
+    <path class="wire-ctrl" d="M 534.00,490.00 L 534.00,472.00 L 484.56,472.00"/>
+    <polygon class="arrow-ctrl" points="478.65,472.00 486.85,468.70 486.85,475.30"/>
+    <path class="wire" d="M 390.00,514.00 L 390.00,528.94"/>
+    <polygon class="arrow" points="390.00,536.00 386.00,526.20 394.00,526.20"/>
+    <path class="wire" d="M 474.00,555.50 L 678.94,555.50"/>
+    <polygon class="arrow" points="686.00,555.50 676.20,559.50 676.20,551.50"/>
+    <path class="wire" d="M 306.00,612.50 L 101.06,612.50"/>
+    <polygon class="arrow" points="94.00,612.50 103.80,608.50 103.80,616.50"/>
+    <path class="wire" d="M 481.06,612.50 L 678.94,612.50"/>
+    <polygon class="arrow" points="474.00,612.50 483.80,608.50 483.80,616.50"/>
+    <polygon class="arrow" points="686.00,612.50 676.20,616.50 676.20,608.50"/>
+    <path class="wire-mem" d="M 348.00,639.20 L 348.00,643.00 L 242.00,643.00 L 242.00,720.80"/>
+    <polygon class="arrow-mem" points="348.00,632.00 352.10,642.00 343.90,642.00"/>
+    <polygon class="arrow-mem" points="242.00,728.00 237.90,718.00 246.10,718.00"/>
+    <path class="wire" d="M 686.00,672.50 L 481.06,672.50"/>
+    <polygon class="arrow" points="474.00,672.50 483.80,668.50 483.80,676.50"/>
+    <path class="wire-mem" d="M 390.00,692.00 L 390.00,720.80"/>
+    <polygon class="arrow-mem" points="390.00,728.00 385.90,718.00 394.10,718.00"/>
+    <path class="brace-mem" d="M 200.00,757.00 C 200.00,762.20 210.00,762.20 214.00,762.20 L 306.00,762.20 C 315.00,762.20 317.00,765.50 317.00,767.00 C 317.00,765.50 319.00,762.20 328.00,762.20 L 420.00,762.20 C 424.00,762.20 434.00,762.20 434.00,757.00"/>
+  </g>
+  <g class="layer-boxes">
+    <rect class="ctrl-box" x="274.00" y="78.00" width="232.00" height="56.00" rx="1.20"/>
+    <rect class="reg" x="306.00" y="158.00" width="168.00" height="40.00" rx="1.20"/>
+    <rect class="reg" x="306.00" y="218.00" width="168.00" height="40.00" rx="1.20"/>
+    <rect class="rf" x="294.00" y="278.00" width="192.00" height="72.00" rx="1.20"/>
+    <polygon class="mux" points="192.00,376.00 234.00,388.00 234.00,428.00 192.00,440.00"/>
+    <polygon class="alu" points="286.00,428.00 372.00,428.00 390.00,447.00 408.00,428.00 494.00,428.00 464.00,514.00 316.00,514.00"/>
+    <rect class="reg" x="306.00" y="536.00" width="168.00" height="39.00" rx="1.20"/>
+    <rect class="reg" x="306.00" y="593.00" width="168.00" height="39.00" rx="1.20"/>
+    <rect class="reg" x="306.00" y="653.00" width="168.00" height="39.00" rx="1.20"/>
+  </g>
+  <g class="layer-labels">
+    <text class="lbl-bus" x="82.00" y="38.00" text-anchor="middle" font-size="17" data-zh="总线 A" data-en="Bus A">总线 A</text>
+    <text class="lbl-bus" x="698.00" y="38.00" text-anchor="middle" font-size="17" data-zh="总线 B" data-en="Bus B">总线 B</text>
+    <text class="lbl-ctrl" x="390.00" y="28.00" text-anchor="middle" font-size="14.5" data-zh="控制信号" data-en="Control signals">控制信号</text>
+    <circle class="ellipsis-dot" cx="374.00" cy="59.00" r="2.20"/>
+    <circle class="ellipsis-dot" cx="390.00" cy="59.00" r="2.20"/>
+    <circle class="ellipsis-dot" cx="406.00" cy="59.00" r="2.20"/>
+    <text class="lbl-ctrlbox" x="390.00" text-anchor="middle" font-size="16" font-weight="600" data-i18n-html="1" data-zh="&lt;tspan x=&quot;390.00&quot; y=&quot;111.44&quot;&gt;指令译码器与控制逻辑&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;390.00&quot; y=&quot;101.69&quot;&gt;Instruction decoder&lt;/tspan&gt;&lt;tspan x=&quot;390.00&quot; y=&quot;121.19&quot;&gt;and control logic&lt;/tspan&gt;"><tspan x="390.00" y="111.44">指令译码器与控制逻辑</tspan></text>
+    <text class="lbl-sig" x="184.00" y="96.00" text-anchor="middle" font-size="13.5" data-zh="立即数 / 偏移" data-en="Imm / Offset">立即数 / 偏移</text>
+    <text class="lbl-reg" x="390.00" y="184.50" text-anchor="middle" font-size="18">IR</text>
+    <text class="lbl-reg" x="390.00" y="244.50" text-anchor="middle" font-size="18">PC</text>
+    <text class="lbl-reg" x="390.00" text-anchor="middle" font-size="17" font-weight="700" data-i18n-html="1" data-zh="&lt;tspan x=&quot;390.00&quot; y=&quot;310.78&quot;&gt;寄存器堆&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;390.00&quot; y=&quot;310.78&quot;&gt;Register file&lt;/tspan&gt;"><tspan x="390.00" y="310.78">寄存器堆</tspan></text>
+    <text class="lbl-sub" x="390.00" y="332.00" text-anchor="middle" font-size="13.5" data-i18n-html="1" data-zh="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)" data-en="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)">R0–R(<tspan class="math-var">n</tspan>−1)</text>
+    <text class="lbl-port" x="301.00" y="318.00" text-anchor="start" font-size="11.5">RA</text>
+    <text class="lbl-port" x="479.00" y="302.00" text-anchor="end" font-size="11.5">RB</text>
+    <text class="lbl-port" x="479.00" y="335.00" text-anchor="end" font-size="11.5">WD</text>
+    <text class="lbl-mux" x="215.00" y="412.00" text-anchor="middle" font-size="12">MUX</text>
+    <text class="lbl-idx" x="197.00" y="396.00" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="197.00" y="428.00" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-sig" x="142.00" y="355.00" text-anchor="middle" font-size="14" data-zh="常量 4" data-en="Constant 4">常量 4</text>
+    <text class="lbl-ctrl" x="216.00" y="346.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-alu" x="390.00" y="487.00" text-anchor="middle" font-size="21.5">ALU</text>
+    <text class="lbl-port-alu" x="340.00" y="450.00" text-anchor="middle" font-size="14.5">A</text>
+    <text class="lbl-port-alu" x="440.00" y="450.00" text-anchor="middle" font-size="14.5">B</text>
+    <text class="lbl-ctrl-sm" x="240.00" y="450.00" text-anchor="end" font-size="12.5">Add</text>
+    <text class="lbl-ctrl-sm" x="240.00" y="470.00" text-anchor="end" font-size="12.5">Sub</text>
+    <text class="lbl-ctrl-sm" x="240.00" y="507.00" text-anchor="end" font-size="12.5">XOR</text>
+    <circle class="ellipsis-dot" cx="227.00" cy="476.20" r="1.40"/>
+    <circle class="ellipsis-dot" cx="227.00" cy="481.00" r="1.40"/>
+    <circle class="ellipsis-dot" cx="227.00" cy="485.80" r="1.40"/>
+    <text class="lbl-ctrl" x="150.00" text-anchor="middle" font-size="13.5" data-i18n-html="1" data-zh="&lt;tspan x=&quot;150.00&quot; y=&quot;470.34&quot;&gt;ALU&lt;/tspan&gt;&lt;tspan x=&quot;150.00&quot; y=&quot;486.84&quot;&gt;控制线&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;150.00&quot; y=&quot;462.09&quot;&gt;ALU&lt;/tspan&gt;&lt;tspan x=&quot;150.00&quot; y=&quot;478.59&quot;&gt;control&lt;/tspan&gt;&lt;tspan x=&quot;150.00&quot; y=&quot;495.09&quot;&gt;lines&lt;/tspan&gt;"><tspan x="150.00" y="470.34">ALU</tspan><tspan x="150.00" y="486.84">控制线</tspan></text>
+    <text class="lbl-ctrl" x="534.00" y="509.00" text-anchor="middle" font-size="13.5" data-zh="进位输入" data-en="Carry-in">进位输入</text>
+    <text class="lbl-reg" x="390.00" y="562.00" text-anchor="middle" font-size="18">Z</text>
+    <text class="lbl-reg" x="390.00" y="619.00" text-anchor="middle" font-size="18">MDR</text>
+    <text class="lbl-mem" x="242.00" y="749.00" text-anchor="middle" font-size="14.5" data-zh="数据线" data-en="Data lines">数据线</text>
+    <text class="lbl-reg" x="390.00" y="679.00" text-anchor="middle" font-size="18">MAR</text>
+    <text class="lbl-mem" x="390.00" y="749.00" text-anchor="middle" font-size="14.5" data-zh="地址线" data-en="Address lines">地址线</text>
+    <text class="lbl-mem-title" x="317.00" y="784.00" text-anchor="middle" font-size="14.5" data-zh="存储总线" data-en="Memory bus">存储总线</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(c) 双总线数据通路" data-en="(c) Two-Bus Datapath">(c) 双总线数据通路</figcaption>
+      </figure>
+      <figure class="fig-card" data-fig="d">
+        <div class="fig-actions no-print">
+          <button type="button" onclick="exportSVG('svg-d', 'datapath_d_three_bus')" title="Export SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-d', 'datapath_d_three_bus', 3)" title="Export 3× PNG (300 DPI)">PNG</button>
+        </div>
+        <div class="fig-stage">
+          <svg id="svg-d" class="dp-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 792" width="780" height="792">
+  <rect class="svg-bg" x="0" y="0" width="780" height="792"/>
+  <g class="layer-under_bus">
+    <path class="wire" d="M 368.00,199.00 L 91.06,199.00"/>
+    <polygon class="arrow" points="84.00,199.00 93.80,195.00 93.80,203.00"/>
+    <path class="wire" d="M 84.00,355.00 L 282.94,355.00"/>
+    <polygon class="arrow" points="290.00,355.00 280.20,359.00 280.20,351.00"/>
+    <path class="wire" d="M 368.00,493.00 L 91.06,493.00"/>
+    <polygon class="arrow" points="84.00,493.00 93.80,489.00 93.80,497.00"/>
+    <path class="wire" d="M 378.00,606.00 L 91.06,606.00"/>
+    <polygon class="arrow" points="84.00,606.00 93.80,602.00 93.80,610.00"/>
+  </g>
+  <g class="layer-buses">
+    <polygon class="bus" points="72.00,54.00 95.00,80.00 84.00,80.00 84.00,694.00 95.00,694.00 72.00,720.00 49.00,694.00 60.00,694.00 60.00,80.00 49.00,80.00"/>
+    <polygon class="bus-halo" points="178.00,54.00 201.00,80.00 190.00,80.00 190.00,694.00 201.00,694.00 178.00,720.00 155.00,694.00 166.00,694.00 166.00,80.00 155.00,80.00"/>
+    <polygon class="bus" points="178.00,54.00 201.00,80.00 190.00,80.00 190.00,694.00 201.00,694.00 178.00,720.00 155.00,694.00 166.00,694.00 166.00,80.00 155.00,80.00"/>
+    <polygon class="bus" points="708.00,54.00 731.00,80.00 720.00,80.00 720.00,694.00 731.00,694.00 708.00,720.00 685.00,694.00 696.00,694.00 696.00,80.00 685.00,80.00"/>
+  </g>
+  <g class="layer-wires">
+    <path class="wire" d="M 416.00,95.00 L 416.00,113.94"/>
+    <polygon class="arrow" points="416.00,121.00 412.00,111.20 420.00,111.20"/>
+    <path class="wire" d="M 496.00,121.00 L 496.00,102.06"/>
+    <polygon class="arrow" points="496.00,95.00 500.00,104.80 492.00,104.80"/>
+    <path class="wire" d="M 378.00,140.50 L 197.06,140.50"/>
+    <polygon class="arrow" points="190.00,140.50 199.80,136.50 199.80,144.50"/>
+    <path class="wire" d="M 696.00,140.50 L 541.06,140.50"/>
+    <polygon class="arrow" points="534.00,140.50 543.80,136.50 543.80,144.50"/>
+    <path class="wire" d="M 368.00,236.00 L 197.06,236.00"/>
+    <polygon class="arrow" points="190.00,236.00 199.80,232.00 199.80,240.00"/>
+    <path class="wire" d="M 696.00,217.00 L 551.06,217.00"/>
+    <polygon class="arrow" points="544.00,217.00 553.80,213.00 553.80,221.00"/>
+    <path class="wire" d="M 246.00,282.00 L 246.00,315.00 L 282.94,315.00"/>
+    <polygon class="arrow" points="290.00,315.00 280.20,319.00 280.20,311.00"/>
+    <path class="wire-ctrl" d="M 315.00,276.00 L 315.00,298.57"/>
+    <polygon class="arrow-ctrl" points="315.00,304.33 311.80,296.33 318.20,296.33"/>
+    <path class="wire" d="M 332.00,335.00 L 372.94,335.00"/>
+    <polygon class="arrow" points="380.00,335.00 370.20,339.00 370.20,331.00"/>
+    <path class="wire" d="M 190.00,404.00 L 372.94,404.00"/>
+    <polygon class="arrow" points="380.00,404.00 370.20,408.00 370.20,400.00"/>
+    <path class="wire" d="M 532.00,366.00 L 688.94,366.00"/>
+    <polygon class="arrow" points="696.00,366.00 686.20,370.00 686.20,362.00"/>
+    <path class="wire-ctrl" d="M 554.00,281.00 L 468.00,281.00 L 468.00,303.87"/>
+    <polygon class="arrow-ctrl" points="468.00,309.63 464.80,301.63 471.20,301.63"/>
+    <path class="wire-ctrl" d="M 554.00,443.00 L 468.00,443.00 L 468.00,428.13"/>
+    <polygon class="arrow-ctrl" points="468.00,422.37 471.20,430.37 464.80,430.37"/>
+    <path class="wire-ctrl" d="M 544.00,479.00 L 582.10,479.00"/>
+    <polygon class="arrow-ctrl" points="588.00,479.00 579.80,482.30 579.80,475.70"/>
+    <path class="wire-ctrl" d="M 544.00,507.00 L 582.10,507.00"/>
+    <polygon class="arrow-ctrl" points="588.00,507.00 579.80,510.30 579.80,503.70"/>
+    <path class="wire" d="M 456.00,543.00 L 456.00,530.06"/>
+    <polygon class="arrow" points="456.00,523.00 460.00,532.80 452.00,532.80"/>
+    <path class="wire" d="M 696.00,562.00 L 541.06,562.00"/>
+    <polygon class="arrow" points="534.00,562.00 543.80,558.00 543.80,566.00"/>
+    <path class="wire" d="M 378.00,623.00 L 197.06,623.00"/>
+    <polygon class="arrow" points="190.00,623.00 199.80,619.00 199.80,627.00"/>
+    <path class="wire" d="M 696.00,614.00 L 541.06,614.00"/>
+    <polygon class="arrow" points="534.00,614.00 543.80,610.00 543.80,618.00"/>
+    <path class="wire-mem" d="M 418.00,640.20 L 418.00,644.00 L 308.00,644.00 L 308.00,720.80"/>
+    <polygon class="arrow-mem" points="418.00,633.00 422.10,643.00 413.90,643.00"/>
+    <polygon class="arrow-mem" points="308.00,728.00 303.90,718.00 312.10,718.00"/>
+    <path class="wire" d="M 696.00,673.00 L 541.06,673.00"/>
+    <polygon class="arrow" points="534.00,673.00 543.80,669.00 543.80,677.00"/>
+    <path class="wire-mem" d="M 456.00,692.00 L 456.00,720.80"/>
+    <polygon class="arrow-mem" points="456.00,728.00 451.90,718.00 460.10,718.00"/>
+    <path class="brace-mem" d="M 266.00,757.00 C 266.00,762.20 276.00,762.20 280.00,762.20 L 372.00,762.20 C 381.00,762.20 383.00,765.50 383.00,767.00 C 383.00,765.50 385.00,762.20 394.00,762.20 L 486.00,762.20 C 490.00,762.20 500.00,762.20 500.00,757.00"/>
+  </g>
+  <g class="layer-boxes">
+    <rect class="unit" x="378.00" y="56.00" width="156.00" height="39.00" rx="1.20"/>
+    <rect class="reg" x="378.00" y="121.00" width="156.00" height="39.00" rx="1.20"/>
+    <rect class="rf" x="368.00" y="180.00" width="176.00" height="74.00" rx="1.20"/>
+    <polygon class="mux" points="290.00,296.00 332.00,310.00 332.00,360.00 290.00,374.00"/>
+    <polygon class="alu" points="380.00,294.00 532.00,321.00 532.00,411.00 380.00,438.00 380.00,384.00 401.00,366.00 380.00,348.00"/>
+    <rect class="ctrl-box" x="368.00" y="463.00" width="176.00" height="60.00" rx="1.20"/>
+    <rect class="reg" x="378.00" y="543.00" width="156.00" height="38.00" rx="1.20"/>
+    <rect class="reg" x="378.00" y="595.00" width="156.00" height="38.00" rx="1.20"/>
+    <rect class="reg" x="378.00" y="654.00" width="156.00" height="38.00" rx="1.20"/>
+  </g>
+  <g class="layer-labels">
+    <text class="lbl-bus" x="72.00" y="38.00" text-anchor="middle" font-size="17" data-zh="总线 A" data-en="Bus A">总线 A</text>
+    <text class="lbl-bus" x="178.00" y="38.00" text-anchor="middle" font-size="17" data-zh="总线 B" data-en="Bus B">总线 B</text>
+    <text class="lbl-bus" x="708.00" y="38.00" text-anchor="middle" font-size="17" data-zh="总线 C" data-en="Bus C">总线 C</text>
+    <text class="lbl-unit" x="456.00" y="81.50" text-anchor="middle" font-size="15.5" data-zh="增量器 (+4)" data-en="Incrementer (+4)">增量器 (+4)</text>
+    <text class="lbl-reg" x="456.00" y="147.00" text-anchor="middle" font-size="18">PC</text>
+    <text class="lbl-reg" x="456.00" text-anchor="middle" font-size="17" font-weight="700" data-i18n-html="1" data-zh="&lt;tspan x=&quot;456.00&quot; y=&quot;213.78&quot;&gt;寄存器堆&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;456.00&quot; y=&quot;213.78&quot;&gt;Register file&lt;/tspan&gt;"><tspan x="456.00" y="213.78">寄存器堆</tspan></text>
+    <text class="lbl-sub" x="456.00" y="235.00" text-anchor="middle" font-size="13.5" data-i18n-html="1" data-zh="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)" data-en="R0–R(&lt;tspan class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;−1)">R0–R(<tspan class="math-var">n</tspan>−1)</text>
+    <text class="lbl-port" x="375.00" y="203.00" text-anchor="start" font-size="11.5">RA</text>
+    <text class="lbl-port" x="375.00" y="240.00" text-anchor="start" font-size="11.5">RB</text>
+    <text class="lbl-port" x="537.00" y="221.00" text-anchor="end" font-size="11.5">WD</text>
+    <text class="lbl-mux" x="313.00" y="339.00" text-anchor="middle" font-size="12">MUX</text>
+    <text class="lbl-idx" x="295.00" y="319.00" text-anchor="start" font-size="10.5">0</text>
+    <text class="lbl-idx" x="295.00" y="359.00" text-anchor="start" font-size="10.5">1</text>
+    <text class="lbl-sig" x="240.00" y="275.00" text-anchor="middle" font-size="14" data-zh="常量 4" data-en="Constant 4">常量 4</text>
+    <text class="lbl-ctrl" x="315.00" y="267.00" text-anchor="middle" font-size="13.5" data-zh="选择" data-en="Select">选择</text>
+    <text class="lbl-alu" x="460.00" y="374.00" text-anchor="middle" font-size="22">ALU</text>
+    <text class="lbl-port-alu" x="396.00" y="340.00" text-anchor="middle" font-size="15">A</text>
+    <text class="lbl-port-alu" x="396.00" y="409.00" text-anchor="middle" font-size="15">B</text>
+    <text class="lbl-port-alu" x="516.00" y="372.00" text-anchor="middle" font-size="15">R</text>
+    <text class="lbl-ctrl" x="561.00" text-anchor="start" font-size="13" data-i18n-html="1" data-zh="&lt;tspan x=&quot;561.00&quot; y=&quot;281.17&quot;&gt;ALU 控制&lt;/tspan&gt;&lt;tspan x=&quot;561.00&quot; y=&quot;297.67&quot;&gt;(Add, R=B, …)&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;561.00&quot; y=&quot;281.17&quot;&gt;ALU control&lt;/tspan&gt;&lt;tspan x=&quot;561.00&quot; y=&quot;297.67&quot;&gt;(Add, R=B, …)&lt;/tspan&gt;"><tspan x="561.00" y="281.17">ALU 控制</tspan><tspan x="561.00" y="297.67">(Add, R=B, …)</tspan></text>
+    <text class="lbl-ctrl" x="561.00" y="447.00" text-anchor="start" font-size="13.5" data-zh="进位输入" data-en="Carry-in">进位输入</text>
+    <text class="lbl-ctrlbox" x="456.00" text-anchor="middle" font-size="15.5" font-weight="600" data-i18n-html="1" data-zh="&lt;tspan x=&quot;456.00&quot; y=&quot;488.02&quot;&gt;指令译码器与&lt;/tspan&gt;&lt;tspan x=&quot;456.00&quot; y=&quot;508.52&quot;&gt;控制逻辑&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;456.00&quot; y=&quot;488.02&quot;&gt;Instruction decoder&lt;/tspan&gt;&lt;tspan x=&quot;456.00&quot; y=&quot;508.52&quot;&gt;and control logic&lt;/tspan&gt;"><tspan x="456.00" y="488.02">指令译码器与</tspan><tspan x="456.00" y="508.52">控制逻辑</tspan></text>
+    <text class="lbl-sig" x="280.00" y="483.00" text-anchor="middle" font-size="13.5" data-zh="立即数 / 偏移" data-en="Imm / Offset">立即数 / 偏移</text>
+    <circle class="ellipsis-dot" cx="566.00" cy="486.50" r="1.55"/>
+    <circle class="ellipsis-dot" cx="566.00" cy="493.00" r="1.55"/>
+    <circle class="ellipsis-dot" cx="566.00" cy="499.50" r="1.55"/>
+    <text class="lbl-ctrl" x="595.00" text-anchor="start" font-size="13.5" data-i18n-html="1" data-zh="&lt;tspan x=&quot;595.00&quot; y=&quot;497.59&quot;&gt;控制信号&lt;/tspan&gt;" data-en="&lt;tspan x=&quot;595.00&quot; y=&quot;489.34&quot;&gt;Control&lt;/tspan&gt;&lt;tspan x=&quot;595.00&quot; y=&quot;505.84&quot;&gt;signals&lt;/tspan&gt;"><tspan x="595.00" y="497.59">控制信号</tspan></text>
+    <text class="lbl-reg" x="456.00" y="568.50" text-anchor="middle" font-size="18">IR</text>
+    <text class="lbl-reg" x="456.00" y="620.50" text-anchor="middle" font-size="18">MDR</text>
+    <text class="lbl-mem" x="308.00" y="749.00" text-anchor="middle" font-size="14.5" data-zh="数据线" data-en="Data lines">数据线</text>
+    <text class="lbl-reg" x="456.00" y="679.50" text-anchor="middle" font-size="18">MAR</text>
+    <text class="lbl-mem" x="456.00" y="749.00" text-anchor="middle" font-size="14.5" data-zh="地址线" data-en="Address lines">地址线</text>
+    <text class="lbl-mem-title" x="383.00" y="784.00" text-anchor="middle" font-size="14.5" data-zh="存储总线" data-en="Memory bus">存储总线</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(d) 三总线数据通路" data-en="(d) Three-Bus Datapath">(d) 三总线数据通路</figcaption>
+      </figure>
+    </div>
+
+    <div class="legend-bar" aria-label="Legend">
+      <span class="leg-item">
+        <svg class="leg-svg" width="26" height="16" viewBox="0 0 26 16">
+          <rect class="reg" x="1.5" y="2" width="23" height="12" rx="1"/>
+        </svg>
+        <span data-zh="寄存器 / 功能部件" data-en="Register / Unit">寄存器 / 功能部件</span>
+      </span>
+      <span class="leg-item">
+        <svg class="leg-svg" width="32" height="16" viewBox="0 0 32 16">
+          <polygon class="bus" points="1,8 7,2.5 7,5.2 25,5.2 25,2.5 31,8 25,13.5 25,10.8 7,10.8 7,13.5"/>
+        </svg>
+        <span data-zh="内部共享总线" data-en="Internal Shared Bus">内部共享总线</span>
+      </span>
+      <span class="leg-item">
+        <svg class="leg-svg" width="32" height="16" viewBox="0 0 32 16">
+          <path class="wire" d="M 1,8 L 24,8"/>
+          <polygon class="arrow" points="31,8 22.5,4.3 22.5,11.7"/>
+        </svg>
+        <span data-zh="内部数据通路" data-en="Internal Datapath">内部数据通路</span>
+      </span>
+      <span class="leg-item">
+        <svg class="leg-svg" width="32" height="16" viewBox="0 0 32 16">
+          <path class="wire-ctrl" d="M 1,8 L 24,8"/>
+          <polygon class="arrow-ctrl" points="31,8 23.5,4.9 23.5,11.1"/>
+        </svg>
+        <span data-zh="控制信号" data-en="Control Signal">控制信号</span>
+      </span>
+      <span class="leg-item">
+        <svg class="leg-svg" width="32" height="16" viewBox="0 0 32 16">
+          <path class="wire-mem" d="M 8,8 L 24,8"/>
+          <polygon class="arrow-mem" points="1,8 9.5,4.1 9.5,11.9"/>
+          <polygon class="arrow-mem" points="31,8 22.5,4.1 22.5,11.9"/>
+        </svg>
+        <span data-zh="外部存储总线" data-en="External Memory Bus">外部存储总线</span>
+      </span>
+      <span class="leg-item">
+        <svg class="leg-svg" width="32" height="18" viewBox="0 0 32 18">
+          <path class="wire" d="M 16,1 L 16,17"/>
+          <path class="wire" d="M 2,11 L 10.5,11 M 21.5,11 L 30,11"/>
+          <path class="hop-halo" d="M 10.5,11 A 5.5,5.5 0 0 1 21.5,11"/>
+          <path class="wire hop-arc" d="M 10.5,11 A 5.5,5.5 0 0 1 21.5,11"/>
+        </svg>
+        <span data-zh="跨线（不相连）" data-en="Crossing (Unconnected)">跨线（不相连）</span>
+      </span>
+    </div>
+
+    <div class="plate-caption"
+         data-zh="图 1  四种典型处理器内部数据通路组织结构"
+         data-en="Fig. 1. Four canonical internal processor datapath organizations.">
+      图 1  四种典型处理器内部数据通路组织结构
+    </div>
+  </main>
+
+<script>
+const SVG_CSS_COLOR = ".svg-bg { fill: #ffffff; }\n.reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.8; }\n.rf { fill: #e3ecf6; stroke: #1a2433; stroke-width: 1.9; }\n.unit { fill: #f2f5f9; stroke: #1a2433; stroke-width: 1.75; }\n.ctrl-box { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.8; }\n.mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.75; stroke-linejoin: miter; }\n.alu { fill: #eef3f9; stroke: #1a2433; stroke-width: 2.05; stroke-linejoin: miter; }\n.bus { fill: #dce7f5; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }\n.bus-halo { fill: #ffffff; stroke: #ffffff; stroke-width: 7.5; stroke-linejoin: miter; }\n.wire { fill: none; stroke: #1a2433; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }\n.wire.hop-arc { stroke-linecap: butt; }\n.wire-mem { fill: none; stroke: #1c5ca8; stroke-width: 1.9; stroke-linecap: square; stroke-linejoin: miter; }\n.wire-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.3; stroke-linecap: square; stroke-linejoin: miter; }\n.hop-halo { fill: none; stroke: #ffffff; stroke-width: 5.5; stroke-linecap: butt; }\n.arrow { fill: #1a2433; stroke: none; }\n.arrow-mem { fill: #1c5ca8; stroke: none; }\n.arrow-ctrl { fill: #4b5563; stroke: none; }\n.dot { fill: #1a2433; stroke: none; }\n.ellipsis-dot { fill: #374151; stroke: none; }\n.brace { fill: none; stroke: #1a2433; stroke-width: 1.35; }\n.brace-mem { fill: none; stroke: #1c5ca8; stroke-width: 1.35; }\n.brace-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.25; }\ntext { font-family: \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"DejaVu Sans\", \"Helvetica Neue\", Arial, sans-serif; }\n.math-var { font-family: \"Helvetica Neue\", Arial, \"PingFang SC\", \"Noto Sans CJK SC\", \"DejaVu Sans\", sans-serif; font-style: italic; }\n.lbl-reg { fill: #111827; font-weight: 700; }\n.lbl-unit { fill: #111827; font-weight: 600; }\n.lbl-ctrlbox { fill: #111827; font-weight: 600; }\n.lbl-alu { fill: #111827; font-weight: 700; letter-spacing: 0.4px; }\n.lbl-mux { fill: #111827; font-weight: 700; }\n.lbl-bus { fill: #111827; font-weight: 700; }\n.lbl-port { fill: #334155; font-weight: 600; }\n.lbl-port-alu { fill: #1f2937; font-weight: 700; }\n.lbl-idx { fill: #475569; font-weight: 600; }\n.lbl-sub { fill: #334155; font-weight: 500; }\n.lbl-sig { fill: #1f2937; font-weight: 500; }\n.lbl-ctrl { fill: #374151; font-weight: 500; }\n.lbl-ctrl-sm { fill: #374151; font-weight: 500; }\n.lbl-mem { fill: #154c8f; font-weight: 600; }\n.lbl-mem-title { fill: #154c8f; font-weight: 700; }";
+const SVG_CSS_BW = ".svg-bg { fill: #ffffff; }\n.reg { fill: #ffffff; stroke: #000000; stroke-width: 1.8; }\n.rf { fill: #f4f4f4; stroke: #000000; stroke-width: 1.9; }\n.unit { fill: #fafafa; stroke: #000000; stroke-width: 1.75; }\n.ctrl-box { fill: #f7f7f7; stroke: #000000; stroke-width: 1.8; }\n.mux { fill: #ffffff; stroke: #000000; stroke-width: 1.75; stroke-linejoin: miter; }\n.alu { fill: #f5f5f5; stroke: #000000; stroke-width: 2.05; stroke-linejoin: miter; }\n.bus { fill: #efefef; stroke: #000000; stroke-width: 1.65; stroke-linejoin: miter; }\n.bus-halo { fill: #ffffff; stroke: #ffffff; stroke-width: 7.5; stroke-linejoin: miter; }\n.wire { fill: none; stroke: #000000; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }\n.wire.hop-arc { stroke-linecap: butt; }\n.wire-mem { fill: none; stroke: #000000; stroke-width: 2.15; stroke-linecap: square; stroke-linejoin: miter; }\n.wire-ctrl { fill: none; stroke: #222222; stroke-width: 1.25; stroke-dasharray: 4.5,2.5; stroke-linecap: butt; stroke-linejoin: miter; }\n.hop-halo { fill: none; stroke: #ffffff; stroke-width: 5.5; stroke-linecap: butt; }\n.arrow { fill: #000000; stroke: none; }\n.arrow-mem { fill: #000000; stroke: none; }\n.arrow-ctrl { fill: #222222; stroke: none; }\n.dot { fill: #000000; stroke: none; }\n.ellipsis-dot { fill: #000000; stroke: none; }\n.brace { fill: none; stroke: #000000; stroke-width: 1.3; }\n.brace-mem { fill: none; stroke: #000000; stroke-width: 1.35; }\n.brace-ctrl { fill: none; stroke: #222222; stroke-width: 1.2; }\ntext { font-family: \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"DejaVu Sans\", \"Helvetica Neue\", Arial, sans-serif; }\n.math-var { font-family: \"Helvetica Neue\", Arial, \"PingFang SC\", \"Noto Sans CJK SC\", \"DejaVu Sans\", sans-serif; font-style: italic; }\n.lbl-reg, .lbl-unit, .lbl-ctrlbox, .lbl-alu, .lbl-mux, .lbl-bus, .lbl-port,\n.lbl-port-alu, .lbl-idx, .lbl-sub, .lbl-sig, .lbl-ctrl, .lbl-ctrl-sm,\n.lbl-mem, .lbl-mem-title { fill: #000000; }\n.lbl-reg, .lbl-alu, .lbl-mux, .lbl-bus, .lbl-port-alu, .lbl-mem-title { font-weight: 700; }\n.lbl-unit, .lbl-ctrlbox, .lbl-port, .lbl-idx, .lbl-mem { font-weight: 600; }\n.lbl-sub, .lbl-sig, .lbl-ctrl, .lbl-ctrl-sm { font-weight: 500; }";
+let currentLang = 'zh';
+let currentTheme = 'color';
+
+function setLang(lang) {
+  currentLang = lang;
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('btn-zh').classList.toggle('active', lang === 'zh');
+  document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+
+  document.querySelectorAll('[data-zh][data-en]').forEach(el => {
+    const val = el.getAttribute(lang === 'zh' ? 'data-zh' : 'data-en');
+    if (el.getAttribute('data-i18n-html') === '1') {
+      el.innerHTML = val;
+    } else {
+      el.textContent = val;
+    }
+  });
+}
+
+function setLayout(mode) {
+  document.body.classList.toggle('layout-2x2', mode === '2x2');
+  document.body.classList.toggle('layout-1x4', mode === '1x4');
+  document.getElementById('btn-2x2').classList.toggle('active', mode === '2x2');
+  document.getElementById('btn-1x4').classList.toggle('active', mode === '1x4');
+}
+
+function setTheme(theme) {
+  currentTheme = theme;
+  document.body.classList.toggle('theme-color', theme === 'color');
+  document.body.classList.toggle('theme-bw', theme === 'bw');
+  document.getElementById('btn-color').classList.toggle('active', theme === 'color');
+  document.getElementById('btn-bw').classList.toggle('active', theme === 'bw');
+}
+
+function buildStandaloneSVG(svgId) {
+  const src = document.getElementById(svgId);
+  const clone = src.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  styleEl.textContent = currentTheme === 'bw' ? SVG_CSS_BW : SVG_CSS_COLOR;
+  clone.insertBefore(styleEl, clone.firstChild);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportSVG(svgId, baseName) {
+  const suffix = (currentLang === 'en' ? '_en' : '_zh') + (currentTheme === 'bw' ? '_bw' : '');
+  const content = buildStandaloneSVG(svgId);
+  triggerDownload(new Blob([content], { type: 'image/svg+xml;charset=utf-8' }), baseName + suffix + '.svg');
+}
+
+function exportPNG(svgId, baseName, scale) {
+  const suffix = (currentLang === 'en' ? '_en' : '_zh') + (currentTheme === 'bw' ? '_bw' : '');
+  const content = buildStandaloneSVG(svgId);
+  const svgBlob = new Blob([content], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+  const img = new Image();
+  img.onload = function() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 780 * scale;
+    canvas.height = 792 * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    canvas.toBlob(blob => {
+      if (blob) triggerDownload(blob, baseName + suffix + '.png');
+    }, 'image/png');
+  };
+  img.src = url;
+}
+
+function exportAllSVG() {
+  const list = [
+    ['svg-a', 'datapath_a_non_bus'],
+    ['svg-b', 'datapath_b_single_bus'],
+    ['svg-c', 'datapath_c_two_bus'],
+    ['svg-d', 'datapath_d_three_bus'],
+  ];
+  list.forEach(([id, name], idx) => {
+    setTimeout(() => exportSVG(id, name), idx * 180);
+  });
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a660fe7d2a4aa0b0',t:'MTc5NjYxOTkxMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a660fe7d2a4aa0b0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

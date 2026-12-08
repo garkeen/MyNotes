@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>处理器存储体系结构对比 / Processor Memory Architectures</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --page-bg: #eef1f5;
+    --sheet-bg: #ffffff;
+    --border: #d5dce4;
+    --text: #111827;
+    --muted: #4b5563;
+    --accent: #1c5ca8;
+    --toolbar-bg: #1a2433;
+    --toolbar-fg: #f8fafc;
+    --btn-bg: rgba(255,255,255,0.08);
+    --btn-hover: rgba(255,255,255,0.18);
+    --btn-active: #ffffff;
+    --btn-active-fg: #111827;
+  }
+  body {
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    background: var(--page-bg);
+    color: var(--text);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Print-hidden interactive toolbar */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--toolbar-bg);
+    color: var(--toolbar-fg);
+    padding: 10px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+  }
+  .toolbar-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .toolbar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .seg-group {
+    display: inline-flex;
+    background: var(--btn-bg);
+    border-radius: 5px;
+    padding: 2px;
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+  .toolbar button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--toolbar-fg);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+  .toolbar button:hover { background: var(--btn-hover); }
+  .toolbar button.active {
+    background: var(--btn-active);
+    color: var(--btn-active-fg);
+  }
+  .toolbar button.action-btn {
+    background: var(--btn-bg);
+    border: 1px solid rgba(255,255,255,0.2);
+    padding: 6px 12px;
+    border-radius: 5px;
+  }
+  .toolbar button.action-btn:hover { background: var(--btn-hover); }
+
+  /* Publication plate */
+  .sheet {
+    max-width: 1520px;
+    margin: 22px auto;
+    padding: 24px 26px 26px;
+    background: var(--sheet-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  }
+  .plate-grid {
+    display: grid;
+    gap: 18px;
+  }
+  body.layout-2x2 .plate-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  body.layout-1x4 .plate-grid {
+    grid-template-columns: minmax(0, 920px);
+    justify-content: center;
+  }
+  @media (max-width: 880px) {
+    body.layout-2x2 .plate-grid { grid-template-columns: 1fr; }
+    .sheet { margin: 10px; padding: 14px; }
+  }
+
+  .fig-card {
+    position: relative;
+    background: #ffffff;
+    border: 1px solid #d9e0e8;
+    border-radius: 4px;
+    padding: 8px 8px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .card-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    z-index: 2;
+  }
+  .fig-card:hover .card-actions,
+  .fig-card:focus-within .card-actions { opacity: 1; }
+  .card-actions button {
+    appearance: none;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 3px;
+    border: 1px solid #cbd5e1;
+    background: rgba(255,255,255,0.95);
+    color: #1e293b;
+    cursor: pointer;
+  }
+  .card-actions button:hover {
+    background: #1a2433;
+    color: #ffffff;
+    border-color: #1a2433;
+  }
+  .svg-wrap {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  .svg-wrap svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .fig-caption {
+    margin-top: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #111827;
+    text-align: center;
+    letter-spacing: 0.01em;
+  }
+
+  /* Compact single-line symbol legend */
+  .legend-bar {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 10px 24px;
+    font-size: 12.5px;
+    color: #334155;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  .legend-item svg {
+    width: 40px;
+    height: 14px;
+    display: block;
+    overflow: visible;
+  }
+
+  /* Master academic figure title */
+  .plate-caption {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: #111827;
+    letter-spacing: 0.02em;
+  }
+
+  /* Inline SVG theme classes */
+  body.theme-color .svg-bg { fill: #ffffff; }
+  body.theme-bw .fig-card { border-color: #999999; }
+  body.theme-bw .legend-bar { border-top-color: #888888; color: #000000; }
+  body.theme-bw .fig-caption, body.theme-bw .plate-caption { color: #000000; }
+
+  /* Dynamic SVG stylesheet injected per theme below */
+  @media print {
+    body { background: #ffffff; }
+    .no-print { display: none !important; }
+    .sheet {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      border: none;
+      box-shadow: none;
+    }
+    .fig-card {
+      break-inside: avoid;
+      border: 0.6pt solid #bbbbbb;
+      padding: 4px 4px 8px;
+    }
+    .plate-grid { gap: 10px; }
+  }
+</style>
+<style id="svg-theme-style">
+.svg-bg { fill: #ffffff; }
+.zone-chip { fill: #f9fbfd; stroke: #475569; stroke-width: 1.55; stroke-dasharray: 7,4; }
+.zone-bus { fill: #f4f6f9; stroke: #cbd5e1; stroke-width: 1.1; stroke-dasharray: 4,3; }
+.iso-line { stroke: #94a3b8; stroke-width: 1.3; stroke-dasharray: 4,4; }
+.tag-bg { fill: #ffffff; stroke: #64748b; stroke-width: 1.2; }
+.tag-iso-bg { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.1; }
+
+.cpu-box { fill: #f5f7fa; stroke: #1a2433; stroke-width: 2.0; }
+.biu-box { fill: #eaeff6; stroke: #1a2433; stroke-width: 1.85; }
+.io-box { fill: #f3f4f6; stroke: #475569; stroke-width: 1.85; }
+
+.reg-uni { fill: #e3ecf6; stroke: #1a2433; stroke-width: 1.85; }
+.reg-inst { fill: #dfebf9; stroke: #1c5ca8; stroke-width: 1.85; }
+.reg-data { fill: #dceee9; stroke: #18685c; stroke-width: 1.85; }
+.cache-inst { fill: #e6effa; stroke: #1c5ca8; stroke-width: 1.85; }
+.cache-data { fill: #e2f1ed; stroke: #18685c; stroke-width: 1.85; }
+
+.mem-uni { fill: #f5f7fa; stroke: #1a2433; stroke-width: 2.0; }
+.mem-inst { fill: #edf3fb; stroke: #1c5ca8; stroke-width: 2.0; }
+.mem-data { fill: #ebf5f2; stroke: #18685c; stroke-width: 2.0; }
+.mem-part-inst { fill: #dfebf9; stroke: #1c5ca8; stroke-width: 1.35; }
+.mem-part-data { fill: #dceee9; stroke: #18685c; stroke-width: 1.35; }
+.mem-sep { stroke: #1a2433; stroke-width: 1.3; }
+.mem-sep-inst { stroke: #1c5ca8; stroke-width: 1.3; }
+.mem-sep-data { stroke: #18685c; stroke-width: 1.3; }
+.mem-sep-io { stroke: #475569; stroke-width: 1.3; }
+
+/* Single-line multi-bit buses */
+.line-uni { fill: none; stroke: #1a2433; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }
+.line-inst { fill: none; stroke: #1c5ca8; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }
+.line-data { fill: none; stroke: #18685c; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }
+.line-io { fill: none; stroke: #475569; stroke-width: 3.0; stroke-linecap: butt; stroke-linejoin: miter; }
+.line-sub-inst { fill: none; stroke: #1c5ca8; stroke-width: 2.1; stroke-linecap: butt; }
+
+/* Single-line bus width slash ticks */
+.slash-uni { stroke: #1a2433; stroke-width: 1.75; stroke-linecap: round; }
+.slash-inst { stroke: #1c5ca8; stroke-width: 1.75; stroke-linecap: round; }
+.slash-data { stroke: #18685c; stroke-width: 1.75; stroke-linecap: round; }
+.slash-io { stroke: #475569; stroke-width: 1.75; stroke-linecap: round; }
+
+/* Control, coherence and DMA single lines */
+.line-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.65; stroke-linecap: butt; stroke-linejoin: miter; }
+.line-coh { fill: none; stroke: #475569; stroke-width: 1.65; stroke-dasharray: 5,3.2; stroke-linecap: butt; }
+.line-dma { fill: none; stroke: #475569; stroke-width: 1.85; stroke-dasharray: 6,3.5; stroke-linecap: butt; stroke-linejoin: miter; }
+
+.arr-uni { fill: #1a2433; stroke: none; }
+.arr-inst { fill: #1c5ca8; stroke: none; }
+.arr-data { fill: #18685c; stroke: none; }
+.arr-io { fill: #475569; stroke: none; }
+.arr-ctrl { fill: #4b5563; stroke: none; }
+.arr-dma { fill: #475569; stroke: none; }
+
+.pin-ctrl { fill: #ffffff; stroke: #4b5563; stroke-width: 1.5; }
+.dot-dma { fill: #475569; stroke: none; }
+
+text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", "Helvetica Neue", Arial, sans-serif; }
+.math-var { font-family: "Helvetica Neue", Arial, "PingFang SC", "Noto Sans CJK SC", "DejaVu Sans", sans-serif; font-style: italic; }
+.lbl-zone { fill: #1e293b; font-weight: 700; }
+.lbl-iso { fill: #475569; font-weight: 600; }
+.lbl-cpu { fill: #111827; font-weight: 700; }
+.lbl-reg { fill: #111827; font-weight: 700; }
+.lbl-reg-inst { fill: #12427d; font-weight: 700; }
+.lbl-reg-data { fill: #0e4d44; font-weight: 700; }
+.lbl-reg-sub { fill: #334155; font-weight: 500; }
+.lbl-reg-sub-inst { fill: #1e4f8a; font-weight: 500; }
+.lbl-reg-sub-data { fill: #175c52; font-weight: 500; }
+.lbl-bus-uni { fill: #1a2433; font-weight: 600; }
+.lbl-bus-inst { fill: #144886; font-weight: 600; }
+.lbl-bus-data { fill: #11574d; font-weight: 600; }
+.lbl-bus-io { fill: #334155; font-weight: 600; }
+.lbl-bus-sub { fill: #475569; font-weight: 500; }
+.lbl-bus-band { fill: #475569; font-weight: 600; }
+.lbl-ctrl { fill: #374151; font-weight: 600; }
+.lbl-ctrl-sub { fill: #4b5563; font-weight: 500; }
+.lbl-width-uni { fill: #1a2433; font-weight: 600; }
+.lbl-width-inst { fill: #144886; font-weight: 600; }
+.lbl-width-data { fill: #11574d; font-weight: 600; }
+.lbl-width-io { fill: #334155; font-weight: 600; }
+.lbl-mem-hdr { fill: #111827; font-weight: 700; }
+.lbl-inst-hdr { fill: #12427d; font-weight: 700; }
+.lbl-data-hdr { fill: #0e4d44; font-weight: 700; }
+.lbl-part-inst { fill: #144886; font-weight: 600; }
+.lbl-part-data { fill: #11574d; font-weight: 600; }
+.lbl-sub { fill: #334155; font-weight: 500; }
+.lbl-addr { font-family: "DejaVu Sans Mono", "SFMono-Regular", Consolas, monospace; fill: #334155; font-weight: 600; }
+
+</style>
+</head>
+<body class="layout-2x2 theme-color">
+  <header class="toolbar no-print">
+    <div class="toolbar-title" data-zh="图 2 · 处理器存储体系结构接口图" data-en="Fig. 2 · Processor–Memory Interface Architectures">图 2 · 处理器存储体系结构接口图</div>
+    <div class="toolbar-controls">
+      <div class="seg-group" role="group" aria-label="Language">
+        <button id="btn-zh" type="button" class="active" onclick="setLang('zh')">中文</button>
+        <button id="btn-en" type="button" onclick="setLang('en')">English</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Layout">
+        <button id="btn-2x2" type="button" class="active" onclick="setLayout('2x2')">2×2</button>
+        <button id="btn-1x4" type="button" onclick="setLayout('1x4')">1×4</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Theme">
+        <button id="btn-color" type="button" class="active" onclick="setTheme('color')" data-zh="学术双色" data-en="Dual-Color">学术双色</button>
+        <button id="btn-bw" type="button" onclick="setTheme('bw')" data-zh="黑白印刷" data-en="B&amp;W Print">黑白印刷</button>
+      </div>
+      <button type="button" class="action-btn" onclick="exportAllSVG()" data-zh="导出全部 SVG" data-en="Export All SVG">导出全部 SVG</button>
+      <button type="button" class="action-btn" onclick="window.print()" data-zh="打印 / PDF" data-en="Print / PDF">打印 / PDF</button>
+    </div>
+  </header>
+
+  <main class="sheet">
+    <div class="plate-grid">
+      <figure class="fig-card">
+        <div class="card-actions no-print">
+          <button type="button" onclick="exportSVG('svg-a', 'memory_arch_a')" data-zh="SVG" data-en="SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-a', 'memory_arch_a', 3)" data-zh="3× PNG" data-en="3× PNG">3× PNG</button>
+        </div>
+        <div class="svg-wrap">
+<svg id="svg-a" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" role="img">
+  <g data-layer="bg">
+    <rect class="svg-bg" x="0" y="0" width="760" height="540"/>
+  </g>
+  <g data-layer="zones">
+    <rect class="zone-bus" x="56.00" y="224.00" width="648.00" height="112.00" rx="4"/>
+  </g>
+  <g data-layer="wires">
+    <polyline class="line-uni" points="188.00,188.00 188.00,364.64"/>
+    <polygon class="arr-uni" points="188.00,374.00 182.50,362.00 193.50,362.00"/>
+    <polyline class="line-uni" points="380.00,197.36 380.00,364.64"/>
+    <polygon class="arr-uni" points="380.00,188.00 385.50,200.00 374.50,200.00"/>
+    <polygon class="arr-uni" points="380.00,374.00 374.50,362.00 385.50,362.00"/>
+    <polyline class="line-ctrl" points="572.00,191.60 572.00,365.81"/>
+    <polygon class="arr-ctrl" points="572.00,374.00 567.60,363.50 576.40,363.50"/>
+  </g>
+  <g data-layer="boxes">
+    <rect class="cpu-box" x="56.00" y="42.00" width="648.00" height="146.00" rx="4"/>
+    <rect class="reg-uni" x="120.00" y="128.00" width="136.00" height="60.00" rx="1.5"/>
+    <rect class="reg-uni" x="312.00" y="128.00" width="136.00" height="60.00" rx="1.5"/>
+    <rect class="mem-uni" x="56.00" y="374.00" width="648.00" height="128.00" rx="3"/>
+    <line class="mem-sep" x1="56.00" y1="412.00" x2="704.00" y2="412.00"/>
+    <rect class="mem-part-inst" x="78.00" y="424.00" width="294.00" height="48.00" rx="2"/>
+    <rect class="mem-part-data" x="388.00" y="424.00" width="294.00" height="48.00" rx="2"/>
+  </g>
+  <g data-layer="pins">
+    <circle class="pin-ctrl" cx="572.00" cy="188.00" r="3.60"/>
+    <line class="slash-uni" x1="181.50" y1="254.80" x2="194.50" y2="245.20"/>
+    <line class="slash-uni" x1="373.50" y1="254.80" x2="386.50" y2="245.20"/>
+  </g>
+  <g data-layer="labels">
+    <text class="lbl-cpu" x="380.00" y="92.00" text-anchor="middle" font-size="20.5" data-zh="中央处理器 (CPU)" data-en="Processor (CPU)">中央处理器 (CPU)</text>
+    <text class="lbl-reg" x="188.00" y="155.00" text-anchor="middle" font-size="17">MAR</text>
+    <text class="lbl-reg-sub" x="188.00" y="176.00" text-anchor="middle" font-size="12" data-zh="地址寄存器" data-en="Address Reg">地址寄存器</text>
+    <text class="lbl-reg" x="380.00" y="155.00" text-anchor="middle" font-size="17">MDR</text>
+    <text class="lbl-reg-sub" x="380.00" y="176.00" text-anchor="middle" font-size="12" data-zh="数据寄存器" data-en="Data Reg">数据寄存器</text>
+    <text class="lbl-ctrl-sub" x="572.00" y="168.00" text-anchor="middle" font-size="12" data-zh="读写控制" data-en="R/W Ctrl">读写控制</text>
+    <rect class="tag-iso-bg" x="66.00" y="261.00" width="92.00" height="38.00" rx="3.0"/>
+    <text class="lbl-bus-band" x="112.00" y="276.60" text-anchor="middle" font-size="11.0" data-zh="单一共享" data-en="Single Shared">单一共享</text>
+    <text class="lbl-bus-band" x="112.00" y="291.10" text-anchor="middle" font-size="11.0" data-zh="系统总线" data-en="System Bus">系统总线</text>
+    <text class="lbl-width-uni" x="178.00" y="254.00" text-anchor="end" font-size="12.5"><tspan class="math-var">m</tspan></text>
+    <text class="lbl-bus-uni" x="204.00" y="279.62" text-anchor="start" font-size="12.5" data-zh="地址总线 (AB)" data-en="Address Bus (AB)">地址总线 (AB)</text>
+    <text class="lbl-bus-uni" x="204.00" y="297.12" text-anchor="start" font-size="12.5" data-zh="指令/数据共用" data-en="Shared Inst/Data">指令/数据共用</text>
+    <text class="lbl-width-uni" x="370.00" y="254.00" text-anchor="end" font-size="12.5"><tspan class="math-var">W</tspan></text>
+    <text class="lbl-bus-uni" x="396.00" y="279.62" text-anchor="start" font-size="12.5" data-zh="数据总线 (DB)" data-en="Data Bus (DB)">数据总线 (DB)</text>
+    <text class="lbl-bus-uni" x="396.00" y="297.12" text-anchor="start" font-size="12.5" data-zh="分时复用" data-en="Time-Multiplexed">分时复用</text>
+    <text class="lbl-ctrl" x="588.00" y="279.62" text-anchor="start" font-size="12.5" data-zh="控制总线 (CB)" data-en="Control Bus (CB)">控制总线 (CB)</text>
+    <text class="lbl-ctrl" x="588.00" y="297.12" text-anchor="start" font-size="12.5">R / W</text>
+    <text class="lbl-mem-hdr" x="380.00" y="399.00" text-anchor="middle" font-size="17.5" data-zh="统一主存储器" data-en="Unified Main Memory">统一主存储器</text>
+    <text class="lbl-part-inst" x="225.00" y="453.50" text-anchor="middle" font-size="15" data-zh="指令区（程序代码）" data-en="Instructions (Code)">指令区（程序代码）</text>
+    <text class="lbl-part-data" x="535.00" y="453.50" text-anchor="middle" font-size="15" data-zh="数据区（操作数 / 变量）" data-en="Data (Operands / Vars)">数据区（操作数 / 变量）</text>
+    <text class="lbl-addr" x="78.00" y="491.00" text-anchor="start" font-size="12">0x0000</text>
+    <text class="lbl-addr" x="682.00" y="491.00" text-anchor="end" font-size="12">0xFFFF</text>
+    <text class="lbl-sub" x="380.00" y="491.00" text-anchor="middle" font-size="12.5" data-i18n-html="1" data-zh="统一地址空间 · 2&lt;tspan dy=&quot;-4&quot; font-size=&quot;9.5&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;4&quot;&gt; × &lt;/tspan&gt;&lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;" data-en="Unified address space · 2&lt;tspan dy=&quot;-4&quot; font-size=&quot;9.5&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;4&quot;&gt; × &lt;/tspan&gt;&lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;">统一地址空间 · 2<tspan dy="-4" font-size="9.5" class="math-var">m</tspan><tspan dy="4"> × </tspan><tspan class="math-var">W</tspan></text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(a) 普林斯顿架构（冯·诺依曼架构）" data-en="(a) Princeton (von Neumann) Architecture">(a) 普林斯顿架构（冯·诺依曼架构）</figcaption>
+      </figure>
+      <figure class="fig-card">
+        <div class="card-actions no-print">
+          <button type="button" onclick="exportSVG('svg-b', 'memory_arch_b')" data-zh="SVG" data-en="SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-b', 'memory_arch_b', 3)" data-zh="3× PNG" data-en="3× PNG">3× PNG</button>
+        </div>
+        <div class="svg-wrap">
+<svg id="svg-b" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" role="img">
+  <g data-layer="bg">
+    <rect class="svg-bg" x="0" y="0" width="760" height="540"/>
+  </g>
+  <g data-layer="zones">
+    <line class="iso-line" x1="380.00" y1="204.00" x2="380.00" y2="508.00"/>
+  </g>
+  <g data-layer="wires">
+    <polyline class="line-inst" points="126.00,188.00 126.00,364.64"/>
+    <polygon class="arr-inst" points="126.00,374.00 120.50,362.00 131.50,362.00"/>
+    <polyline class="line-inst" points="240.00,197.36 240.00,374.00"/>
+    <polygon class="arr-inst" points="240.00,188.00 245.50,200.00 234.50,200.00"/>
+    <polyline class="line-ctrl" points="324.00,191.50 324.00,366.20"/>
+    <polygon class="arr-ctrl" points="324.00,374.00 319.80,364.00 328.20,364.00"/>
+    <polyline class="line-ctrl" points="436.00,191.50 436.00,366.20"/>
+    <polygon class="arr-ctrl" points="436.00,374.00 431.80,364.00 440.20,364.00"/>
+    <polyline class="line-data" points="520.00,197.36 520.00,364.64"/>
+    <polygon class="arr-data" points="520.00,188.00 525.50,200.00 514.50,200.00"/>
+    <polygon class="arr-data" points="520.00,374.00 514.50,362.00 525.50,362.00"/>
+    <polyline class="line-data" points="634.00,188.00 634.00,364.64"/>
+    <polygon class="arr-data" points="634.00,374.00 628.50,362.00 639.50,362.00"/>
+  </g>
+  <g data-layer="boxes">
+    <rect class="cpu-box" x="44.00" y="42.00" width="672.00" height="146.00" rx="4"/>
+    <rect class="reg-inst" x="75.00" y="128.00" width="102.00" height="60.00" rx="1.5"/>
+    <rect class="reg-inst" x="189.00" y="128.00" width="102.00" height="60.00" rx="1.5"/>
+    <rect class="reg-data" x="469.00" y="128.00" width="102.00" height="60.00" rx="1.5"/>
+    <rect class="reg-data" x="583.00" y="128.00" width="102.00" height="60.00" rx="1.5"/>
+    <rect class="mem-inst" x="44.00" y="374.00" width="314.00" height="128.00" rx="3"/>
+    <line class="mem-sep-inst" x1="44.00" y1="412.00" x2="358.00" y2="412.00"/>
+    <rect class="mem-data" x="402.00" y="374.00" width="314.00" height="128.00" rx="3"/>
+    <line class="mem-sep-data" x1="402.00" y1="412.00" x2="716.00" y2="412.00"/>
+  </g>
+  <g data-layer="pins">
+    <circle class="pin-ctrl" cx="324.00" cy="188.00" r="3.50"/>
+    <circle class="pin-ctrl" cx="436.00" cy="188.00" r="3.50"/>
+    <line class="slash-inst" x1="119.50" y1="238.80" x2="132.50" y2="229.20"/>
+    <line class="slash-inst" x1="233.50" y1="238.80" x2="246.50" y2="229.20"/>
+    <line class="slash-data" x1="513.50" y1="238.80" x2="526.50" y2="229.20"/>
+    <line class="slash-data" x1="627.50" y1="238.80" x2="640.50" y2="229.20"/>
+  </g>
+  <g data-layer="labels">
+    <text class="lbl-cpu" x="380.00" y="92.00" text-anchor="middle" font-size="20.5" data-zh="中央处理器 (CPU)" data-en="Processor (CPU)">中央处理器 (CPU)</text>
+    <text class="lbl-reg-inst" x="126.00" y="155.00" text-anchor="middle" font-size="16">I-MAR</text>
+    <text class="lbl-reg-sub-inst" x="126.00" y="176.00" text-anchor="middle" font-size="11.5" data-zh="指令地址" data-en="Inst Addr">指令地址</text>
+    <text class="lbl-reg-inst" x="240.00" y="155.00" text-anchor="middle" font-size="16">I-MDR</text>
+    <text class="lbl-reg-sub-inst" x="240.00" y="176.00" text-anchor="middle" font-size="11.5" data-zh="指令数据" data-en="Inst Data">指令数据</text>
+    <text class="lbl-ctrl-sub" x="324.00" y="168.00" text-anchor="middle" font-size="11.5" data-zh="读" data-en="R">读</text>
+    <text class="lbl-ctrl-sub" x="436.00" y="168.00" text-anchor="middle" font-size="11.5">R/W</text>
+    <text class="lbl-reg-data" x="520.00" y="155.00" text-anchor="middle" font-size="16">D-MDR</text>
+    <text class="lbl-reg-sub-data" x="520.00" y="176.00" text-anchor="middle" font-size="11.5" data-zh="数据缓冲" data-en="Data Reg">数据缓冲</text>
+    <text class="lbl-reg-data" x="634.00" y="155.00" text-anchor="middle" font-size="16">D-MAR</text>
+    <text class="lbl-reg-sub-data" x="634.00" y="176.00" text-anchor="middle" font-size="11.5" data-zh="数据地址" data-en="Data Addr">数据地址</text>
+    <rect class="tag-iso-bg" x="349.00" y="326.00" width="62.00" height="23.00" rx="3.0"/>
+    <text class="lbl-iso" x="380.00" y="341.64" text-anchor="middle" font-size="11.5" data-zh="物理隔离" data-en="Isolated">物理隔离</text>
+    <text class="lbl-width-inst" x="135.00" y="238.00" text-anchor="start" font-size="12"><tspan class="math-var">m</tspan></text>
+    <text class="lbl-bus-inst" x="114.00" y="282.12" text-anchor="end" font-size="12.5" data-zh="指令地址" data-en="Inst Addr">指令地址</text>
+    <text class="lbl-bus-inst" x="114.00" y="298.62" text-anchor="end" font-size="12.5">(I-AB)</text>
+    <text class="lbl-width-inst" x="249.00" y="238.00" text-anchor="start" font-size="12"><tspan class="math-var">W</tspan><tspan dy="3" font-size="9">I</tspan></text>
+    <text class="lbl-bus-inst" x="228.00" y="282.12" text-anchor="end" font-size="12.5" data-zh="指令总线" data-en="Inst Bus">指令总线</text>
+    <text class="lbl-bus-inst" x="228.00" y="298.62" text-anchor="end" font-size="12.5">(I-DB)</text>
+    <text class="lbl-ctrl" x="316.00" y="282.38" text-anchor="end" font-size="11.8" data-zh="读控制" data-en="Read">读控制</text>
+    <text class="lbl-ctrl" x="316.00" y="297.88" text-anchor="end" font-size="11.8">(R)</text>
+    <text class="lbl-ctrl" x="444.00" y="282.38" text-anchor="start" font-size="11.8" data-zh="控制" data-en="Ctrl">控制</text>
+    <text class="lbl-ctrl" x="444.00" y="297.88" text-anchor="start" font-size="11.8">(R/W)</text>
+    <text class="lbl-width-data" x="511.00" y="238.00" text-anchor="end" font-size="12"><tspan class="math-var">W</tspan><tspan dy="3" font-size="9">D</tspan></text>
+    <text class="lbl-bus-data" x="532.00" y="282.12" text-anchor="start" font-size="12.5" data-zh="数据总线" data-en="Data Bus">数据总线</text>
+    <text class="lbl-bus-data" x="532.00" y="298.62" text-anchor="start" font-size="12.5">(D-DB)</text>
+    <text class="lbl-width-data" x="625.00" y="238.00" text-anchor="end" font-size="12"><tspan class="math-var">n</tspan></text>
+    <text class="lbl-bus-data" x="646.00" y="282.12" text-anchor="start" font-size="12.5" data-zh="数据地址" data-en="Data Addr">数据地址</text>
+    <text class="lbl-bus-data" x="646.00" y="298.62" text-anchor="start" font-size="12.5">(D-AB)</text>
+    <text class="lbl-inst-hdr" x="201.00" y="399.00" text-anchor="middle" font-size="17" data-zh="指令存储器" data-en="Instruction Memory">指令存储器</text>
+    <text class="lbl-part-inst" x="201.00" y="442.23" text-anchor="middle" font-size="13.5" data-zh="只读程序代码" data-en="Program Instructions">只读程序代码</text>
+    <text class="lbl-part-inst" x="201.00" y="461.23" text-anchor="middle" font-size="13.5">(ROM / Flash / SRAM)</text>
+    <text class="lbl-addr" x="60.00" y="491.00" text-anchor="start" font-size="11.5">0x0000</text>
+    <text class="lbl-addr" x="342.00" y="491.00" text-anchor="end" font-size="11.5" data-i18n-html="1" data-zh="2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt;−1&lt;/tspan&gt;" data-en="2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt;−1&lt;/tspan&gt;">2<tspan dy="-3.5" font-size="9" class="math-var">m</tspan><tspan dy="3.5">−1</tspan></text>
+    <text class="lbl-bus-inst" x="201.00" y="491.00" text-anchor="middle" font-size="12" data-i18n-html="1" data-zh="独立空间（位宽 &lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;&lt;tspan dy=&quot;2.5&quot; font-size=&quot;9&quot;&gt;I&lt;/tspan&gt;&lt;tspan dy=&quot;-2.5&quot;&gt;）&lt;/tspan&gt;" data-en="Independent (width &lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;&lt;tspan dy=&quot;2.5&quot; font-size=&quot;9&quot;&gt;I&lt;/tspan&gt;&lt;tspan dy=&quot;-2.5&quot;&gt;)&lt;/tspan&gt;">独立空间（位宽 <tspan class="math-var">W</tspan><tspan dy="2.5" font-size="9">I</tspan><tspan dy="-2.5">）</tspan></text>
+    <text class="lbl-data-hdr" x="559.00" y="399.00" text-anchor="middle" font-size="17" data-zh="数据存储器" data-en="Data Memory">数据存储器</text>
+    <text class="lbl-part-data" x="559.00" y="442.23" text-anchor="middle" font-size="13.5" data-zh="可读写操作数与变量" data-en="Read / Write Data">可读写操作数与变量</text>
+    <text class="lbl-part-data" x="559.00" y="461.23" text-anchor="middle" font-size="13.5">(RAM)</text>
+    <text class="lbl-addr" x="418.00" y="491.00" text-anchor="start" font-size="11.5">0x0000</text>
+    <text class="lbl-addr" x="700.00" y="491.00" text-anchor="end" font-size="11.5" data-i18n-html="1" data-zh="2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt;−1&lt;/tspan&gt;" data-en="2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;n&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt;−1&lt;/tspan&gt;">2<tspan dy="-3.5" font-size="9" class="math-var">n</tspan><tspan dy="3.5">−1</tspan></text>
+    <text class="lbl-bus-data" x="559.00" y="491.00" text-anchor="middle" font-size="12" data-i18n-html="1" data-zh="独立空间（位宽 &lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;&lt;tspan dy=&quot;2.5&quot; font-size=&quot;9&quot;&gt;D&lt;/tspan&gt;&lt;tspan dy=&quot;-2.5&quot;&gt;）&lt;/tspan&gt;" data-en="Independent (width &lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;&lt;tspan dy=&quot;2.5&quot; font-size=&quot;9&quot;&gt;D&lt;/tspan&gt;&lt;tspan dy=&quot;-2.5&quot;&gt;)&lt;/tspan&gt;">独立空间（位宽 <tspan class="math-var">W</tspan><tspan dy="2.5" font-size="9">D</tspan><tspan dy="-2.5">）</tspan></text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(b) 哈佛架构（纯哈佛架构）" data-en="(b) Pure Harvard Architecture">(b) 哈佛架构（纯哈佛架构）</figcaption>
+      </figure>
+      <figure class="fig-card">
+        <div class="card-actions no-print">
+          <button type="button" onclick="exportSVG('svg-c', 'memory_arch_c')" data-zh="SVG" data-en="SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-c', 'memory_arch_c', 3)" data-zh="3× PNG" data-en="3× PNG">3× PNG</button>
+        </div>
+        <div class="svg-wrap">
+<svg id="svg-c" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" role="img">
+  <g data-layer="bg">
+    <rect class="svg-bg" x="0" y="0" width="760" height="540"/>
+  </g>
+  <g data-layer="zones">
+    <rect class="zone-chip" x="34.00" y="28.00" width="692.00" height="316.00" rx="6"/>
+  </g>
+  <g data-layer="wires">
+    <polyline class="line-inst" points="134.00,150.00 134.00,201.81"/>
+    <polygon class="arr-inst" points="134.00,210.00 129.20,199.50 138.80,199.50"/>
+    <polyline class="line-inst" points="232.00,158.19 232.00,210.00"/>
+    <polygon class="arr-inst" points="232.00,150.00 236.80,160.50 227.20,160.50"/>
+    <polyline class="line-ctrl" points="300.00,153.20 300.00,203.14"/>
+    <polygon class="arr-ctrl" points="300.00,210.00 296.20,201.20 303.80,201.20"/>
+    <polyline class="line-ctrl" points="460.00,153.20 460.00,203.14"/>
+    <polygon class="arr-ctrl" points="460.00,210.00 456.20,201.20 463.80,201.20"/>
+    <polyline class="line-data" points="528.00,158.19 528.00,201.81"/>
+    <polygon class="arr-data" points="528.00,150.00 532.80,160.50 523.20,160.50"/>
+    <polygon class="arr-data" points="528.00,210.00 523.20,199.50 532.80,199.50"/>
+    <polyline class="line-data" points="626.00,150.00 626.00,201.81"/>
+    <polygon class="arr-data" points="626.00,210.00 621.20,199.50 630.80,199.50"/>
+    <polyline class="line-coh" points="328.63,233.00 431.37,233.00"/>
+    <polygon class="arr-ctrl" points="322.00,233.00 330.50,229.40 330.50,236.60"/>
+    <polygon class="arr-ctrl" points="438.00,233.00 429.50,236.60 429.50,229.40"/>
+    <polyline class="line-inst" points="193.00,263.18 193.00,286.82"/>
+    <polygon class="arr-inst" points="193.00,256.00 197.20,265.20 188.80,265.20"/>
+    <polygon class="arr-inst" points="193.00,294.00 188.80,284.80 197.20,284.80"/>
+    <polyline class="line-data" points="567.00,263.18 567.00,286.82"/>
+    <polygon class="arr-data" points="567.00,256.00 571.20,265.20 562.80,265.20"/>
+    <polygon class="arr-data" points="567.00,294.00 562.80,284.80 571.20,284.80"/>
+    <polyline class="line-uni" points="188.00,334.00 188.00,403.42"/>
+    <polygon class="arr-uni" points="188.00,412.00 183.00,401.00 193.00,401.00"/>
+    <polyline class="line-uni" points="380.00,342.58 380.00,403.42"/>
+    <polygon class="arr-uni" points="380.00,334.00 385.00,345.00 375.00,345.00"/>
+    <polygon class="arr-uni" points="380.00,412.00 375.00,401.00 385.00,401.00"/>
+    <polyline class="line-ctrl" points="572.00,334.00 572.00,404.59"/>
+    <polygon class="arr-ctrl" points="572.00,412.00 568.00,402.50 576.00,402.50"/>
+  </g>
+  <g data-layer="boxes">
+    <rect class="cpu-box" x="64.00" y="52.00" width="632.00" height="98.00" rx="4"/>
+    <rect class="reg-inst" x="90.00" y="102.00" width="88.00" height="48.00" rx="1.5"/>
+    <rect class="reg-inst" x="188.00" y="102.00" width="88.00" height="48.00" rx="1.5"/>
+    <rect class="reg-data" x="484.00" y="102.00" width="88.00" height="48.00" rx="1.5"/>
+    <rect class="reg-data" x="582.00" y="102.00" width="88.00" height="48.00" rx="1.5"/>
+    <rect class="cache-inst" x="64.00" y="210.00" width="258.00" height="46.00" rx="3"/>
+    <rect class="cache-data" x="438.00" y="210.00" width="258.00" height="46.00" rx="3"/>
+    <rect class="biu-box" x="64.00" y="294.00" width="632.00" height="40.00" rx="3"/>
+    <rect class="mem-uni" x="64.00" y="412.00" width="632.00" height="102.00" rx="3"/>
+    <line class="mem-sep" x1="64.00" y1="444.00" x2="696.00" y2="444.00"/>
+    <rect class="mem-part-inst" x="86.00" y="453.00" width="286.00" height="37.00" rx="2"/>
+    <rect class="mem-part-data" x="388.00" y="453.00" width="286.00" height="37.00" rx="2"/>
+  </g>
+  <g data-layer="pins">
+    <circle class="pin-ctrl" cx="300.00" cy="150.00" r="3.20"/>
+    <circle class="pin-ctrl" cx="460.00" cy="150.00" r="3.20"/>
+    <line class="slash-inst" x1="127.50" y1="178.80" x2="140.50" y2="169.20"/>
+    <line class="slash-inst" x1="225.50" y1="186.80" x2="238.50" y2="177.20"/>
+    <line class="slash-data" x1="521.50" y1="184.80" x2="534.50" y2="175.20"/>
+    <line class="slash-data" x1="619.50" y1="178.80" x2="632.50" y2="169.20"/>
+    <line class="slash-uni" x1="181.50" y1="370.80" x2="194.50" y2="361.20"/>
+    <line class="slash-uni" x1="373.50" y1="370.80" x2="386.50" y2="361.20"/>
+  </g>
+  <g data-layer="labels">
+    <rect class="tag-bg" x="54.00" y="15.00" width="224.00" height="25.00" rx="3.0"/>
+    <text class="lbl-zone" x="166.00" y="32.00" text-anchor="middle" font-size="12.5" data-zh="处理器芯片内部（哈佛结构）" data-en="On-Chip (Harvard Organization)">处理器芯片内部（哈佛结构）</text>
+    <text class="lbl-cpu" x="380.00" y="84.00" text-anchor="middle" font-size="18" data-zh="处理器核心 (CPU Core)" data-en="Processor Core (CPU Core)">处理器核心 (CPU Core)</text>
+    <text class="lbl-reg-inst" x="134.00" y="123.60" text-anchor="middle" font-size="14.5">I-MAR</text>
+    <text class="lbl-reg-sub-inst" x="134.00" y="140.40" text-anchor="middle" font-size="10.5" data-zh="指令地址" data-en="Inst Addr">指令地址</text>
+    <text class="lbl-reg-inst" x="232.00" y="123.60" text-anchor="middle" font-size="14.5">I-MDR</text>
+    <text class="lbl-reg-sub-inst" x="232.00" y="140.40" text-anchor="middle" font-size="10.5" data-zh="指令数据" data-en="Inst Data">指令数据</text>
+    <text class="lbl-reg-data" x="528.00" y="123.60" text-anchor="middle" font-size="14.5">D-MDR</text>
+    <text class="lbl-reg-sub-data" x="528.00" y="140.40" text-anchor="middle" font-size="10.5" data-zh="读写数据" data-en="Data Reg">读写数据</text>
+    <text class="lbl-reg-data" x="626.00" y="123.60" text-anchor="middle" font-size="14.5">D-MAR</text>
+    <text class="lbl-reg-sub-data" x="626.00" y="140.40" text-anchor="middle" font-size="10.5" data-zh="数据地址" data-en="Data Addr">数据地址</text>
+    <text class="lbl-width-inst" x="144.00" y="178.00" text-anchor="start" font-size="11.5"></text>
+    <text class="lbl-bus-inst" x="124.00" y="184.00" text-anchor="end" font-size="12">I-AB</text>
+    <text class="lbl-width-inst" x="242.00" y="186.00" text-anchor="start" font-size="11.5"></text>
+    <text class="lbl-bus-inst" x="222.00" y="184.00" text-anchor="end" font-size="12">I-DB</text>
+    <text class="lbl-ctrl" x="307.00" y="184.00" text-anchor="start" font-size="11.5">R</text>
+    <text class="lbl-ctrl" x="453.00" y="184.00" text-anchor="end" font-size="11.5">R/W</text>
+    <text class="lbl-width-data" x="538.00" y="184.00" text-anchor="start" font-size="11.5"></text>
+    <text class="lbl-bus-data" x="538.00" y="184.00" text-anchor="start" font-size="12">D-DB</text>
+    <text class="lbl-width-data" x="636.00" y="178.00" text-anchor="start" font-size="11.5"></text>
+    <text class="lbl-bus-data" x="636.00" y="184.00" text-anchor="start" font-size="12">D-AB</text>
+    <text class="lbl-inst-hdr" x="193.00" y="231.00" text-anchor="middle" font-size="14" data-zh="L1 指令缓存 (I-Cache)" data-en="L1 I-Cache">L1 指令缓存 (I-Cache)</text>
+    <text class="lbl-reg-sub-inst" x="193.00" y="248.00" text-anchor="middle" font-size="11" data-zh="只读 · 并行取指" data-en="Read-only · parallel fetch">只读 · 并行取指</text>
+    <text class="lbl-data-hdr" x="567.00" y="231.00" text-anchor="middle" font-size="14" data-zh="L1 数据缓存 (D-Cache)" data-en="L1 D-Cache">L1 数据缓存 (D-Cache)</text>
+    <text class="lbl-reg-sub-data" x="567.00" y="248.00" text-anchor="middle" font-size="11" data-zh="读写 · 并行访数" data-en="Read/write · parallel access">读写 · 并行访数</text>
+    <text class="lbl-ctrl-sub" x="380.00" y="224.00" text-anchor="middle" font-size="11" data-zh="同步 / 一致性" data-en="Sync / Coherence">同步 / 一致性</text>
+    <text class="lbl-bus-inst" x="204.00" y="279.00" text-anchor="start" font-size="11.5" data-zh="缺失填充" data-en="Miss fill">缺失填充</text>
+    <text class="lbl-bus-data" x="556.00" y="279.00" text-anchor="end" font-size="11.5" data-zh="缺失 / 写回" data-en="Miss / write-back">缺失 / 写回</text>
+    <text class="lbl-cpu" x="380.00" y="319.50" text-anchor="middle" font-size="14.5" data-zh="统一 L2 缓存 / 总线接口单元 (BIU)" data-en="Unified L2 Cache / Bus Interface Unit (BIU)">统一 L2 缓存 / 总线接口单元 (BIU)</text>
+    <rect class="tag-iso-bg" x="42.00" y="366.00" width="102.00" height="22.00" rx="3.0"/>
+    <text class="lbl-bus-band" x="93.00" y="380.96" text-anchor="middle" font-size="11" data-zh="片外共享总线" data-en="Off-Chip Bus">片外共享总线</text>
+    <text class="lbl-width-uni" x="179.00" y="370.00" text-anchor="end" font-size="11.5"><tspan class="math-var">m</tspan></text>
+    <text class="lbl-bus-uni" x="199.00" y="373.38" text-anchor="start" font-size="11.8" data-zh="共享地址总线" data-en="Shared Addr">共享地址总线</text>
+    <text class="lbl-bus-uni" x="199.00" y="388.88" text-anchor="start" font-size="11.8">(AB)</text>
+    <text class="lbl-width-uni" x="371.00" y="370.00" text-anchor="end" font-size="11.5"><tspan class="math-var">W</tspan></text>
+    <text class="lbl-bus-uni" x="391.00" y="373.38" text-anchor="start" font-size="11.8" data-zh="共享数据总线" data-en="Shared Data">共享数据总线</text>
+    <text class="lbl-bus-uni" x="391.00" y="388.88" text-anchor="start" font-size="11.8">(DB)</text>
+    <text class="lbl-ctrl" x="583.00" y="373.38" text-anchor="start" font-size="11.8" data-zh="控制总线 (CB)" data-en="Control (CB)">控制总线 (CB)</text>
+    <text class="lbl-ctrl" x="583.00" y="388.88" text-anchor="start" font-size="11.8">R / W</text>
+    <text class="lbl-mem-hdr" x="380.00" y="433.50" text-anchor="middle" font-size="15.5" data-zh="统一主存储器（片外普林斯顿结构）" data-en="Unified Main Memory (Off-Chip von Neumann)">统一主存储器（片外普林斯顿结构）</text>
+    <text class="lbl-part-inst" x="229.00" y="476.50" text-anchor="middle" font-size="13.5" data-zh="指令区（程序代码）" data-en="Instructions (Code)">指令区（程序代码）</text>
+    <text class="lbl-part-data" x="531.00" y="476.50" text-anchor="middle" font-size="13.5" data-zh="数据区（操作数 / 变量）" data-en="Data (Operands / Vars)">数据区（操作数 / 变量）</text>
+    <text class="lbl-addr" x="86.00" y="505.00" text-anchor="start" font-size="11.5">0x0000</text>
+    <text class="lbl-addr" x="674.00" y="505.00" text-anchor="end" font-size="11.5">0xFFFF</text>
+    <text class="lbl-sub" x="380.00" y="505.00" text-anchor="middle" font-size="11.8" data-i18n-html="1" data-zh="统一地址空间 · 2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt; × &lt;/tspan&gt;&lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt;（代码可作数据读写）" data-en="Unified space · 2&lt;tspan dy=&quot;-3.5&quot; font-size=&quot;9&quot; class=&quot;math-var&quot;&gt;m&lt;/tspan&gt;&lt;tspan dy=&quot;3.5&quot;&gt; × &lt;/tspan&gt;&lt;tspan class=&quot;math-var&quot;&gt;W&lt;/tspan&gt; (code accessible as data)">统一地址空间 · 2<tspan dy="-3.5" font-size="9" class="math-var">m</tspan><tspan dy="3.5"> × </tspan><tspan class="math-var">W</tspan>（代码可作数据读写）</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(c) 改进哈佛架构（分离 Cache 型）" data-en="(c) Modified Harvard Architecture (Split-Cache)">(c) 改进哈佛架构（分离 Cache 型）</figcaption>
+      </figure>
+      <figure class="fig-card">
+        <div class="card-actions no-print">
+          <button type="button" onclick="exportSVG('svg-d', 'memory_arch_d')" data-zh="SVG" data-en="SVG">SVG</button>
+          <button type="button" onclick="exportPNG('svg-d', 'memory_arch_d', 3)" data-zh="3× PNG" data-en="3× PNG">3× PNG</button>
+        </div>
+        <div class="svg-wrap">
+<svg id="svg-d" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" role="img">
+  <g data-layer="bg">
+    <rect class="svg-bg" x="0" y="0" width="760" height="540"/>
+  </g>
+  <g data-layer="wires">
+    <polyline class="line-ctrl" points="556.40,142.00 591.60,142.00"/>
+    <polygon class="arr-ctrl" points="550.00,142.00 558.20,138.50 558.20,145.50"/>
+    <polygon class="arr-ctrl" points="598.00,142.00 589.80,145.50 589.80,138.50"/>
+    <polyline class="line-inst" points="100.00,204.00 100.00,365.03"/>
+    <polygon class="arr-inst" points="100.00,374.00 94.80,362.50 105.20,362.50"/>
+    <polyline class="line-inst" points="198.00,212.97 198.00,365.03"/>
+    <polygon class="arr-inst" points="198.00,204.00 203.20,215.50 192.80,215.50"/>
+    <polygon class="arr-inst" points="198.00,374.00 192.80,362.50 203.20,362.50"/>
+    <polyline class="line-ctrl" points="264.00,207.20 264.00,366.59"/>
+    <polygon class="arr-ctrl" points="264.00,374.00 260.00,364.50 268.00,364.50"/>
+    <polyline class="line-ctrl" points="322.00,207.20 322.00,366.59"/>
+    <polygon class="arr-ctrl" points="322.00,374.00 318.00,364.50 326.00,364.50"/>
+    <polyline class="line-data" points="388.00,212.97 388.00,365.03"/>
+    <polygon class="arr-data" points="388.00,204.00 393.20,215.50 382.80,215.50"/>
+    <polygon class="arr-data" points="388.00,374.00 382.80,362.50 393.20,362.50"/>
+    <polyline class="line-data" points="486.00,204.00 486.00,365.03"/>
+    <polygon class="arr-data" points="486.00,374.00 480.80,362.50 491.20,362.50"/>
+    <polyline class="line-io" points="661.00,212.97 661.00,365.03"/>
+    <polygon class="arr-io" points="661.00,204.00 666.20,215.50 655.80,215.50"/>
+    <polygon class="arr-io" points="661.00,374.00 655.80,362.50 666.20,362.50"/>
+    <polyline class="line-dma" points="591.14,182.00 574.00,182.00 574.00,504.00 160.00,504.00 160.00,484.86"/>
+    <polygon class="arr-dma" points="598.00,182.00 589.20,185.80 589.20,178.20"/>
+    <polygon class="arr-dma" points="160.00,478.00 163.80,486.80 156.20,486.80"/>
+    <polyline class="line-dma" points="426.00,504.00 426.00,484.86"/>
+    <polygon class="arr-dma" points="426.00,478.00 429.80,486.80 422.20,486.80"/>
+  </g>
+  <g data-layer="boxes">
+    <rect class="cpu-box" x="36.00" y="38.00" width="514.00" height="166.00" rx="4"/>
+    <rect class="cache-inst" x="134.00" y="90.00" width="128.00" height="34.00" rx="2.5"/>
+    <rect class="reg-inst" x="57.00" y="148.00" width="86.00" height="56.00" rx="1.5"/>
+    <rect class="reg-inst" x="155.00" y="148.00" width="86.00" height="56.00" rx="1.5"/>
+    <rect class="reg-data" x="345.00" y="148.00" width="86.00" height="56.00" rx="1.5"/>
+    <rect class="reg-data" x="443.00" y="148.00" width="86.00" height="56.00" rx="1.5"/>
+    <rect class="io-box" x="598.00" y="96.00" width="126.00" height="108.00" rx="4"/>
+    <rect class="io-box" x="617.00" y="166.00" width="88.00" height="38.00" rx="1.5"/>
+    <rect class="mem-inst" x="36.00" y="374.00" width="248.00" height="104.00" rx="3"/>
+    <line class="mem-sep-inst" x1="36.00" y1="408.00" x2="284.00" y2="408.00"/>
+    <rect class="mem-part-inst" x="49.00" y="418.00" width="104.00" height="38.00" rx="1.5"/>
+    <rect class="mem-part-data" x="163.00" y="418.00" width="108.00" height="38.00" rx="1.5"/>
+    <rect class="mem-data" x="302.00" y="374.00" width="248.00" height="104.00" rx="3"/>
+    <line class="mem-sep-data" x1="302.00" y1="408.00" x2="550.00" y2="408.00"/>
+    <rect class="mem-part-data" x="318.00" y="418.00" width="216.00" height="38.00" rx="1.5"/>
+    <rect class="io-box" x="598.00" y="374.00" width="126.00" height="104.00" rx="3"/>
+    <line class="mem-sep-io" x1="598.00" y1="408.00" x2="724.00" y2="408.00"/>
+  </g>
+  <g data-layer="pins">
+    <polyline class="line-sub-inst" points="198.00,148.00 198.00,130.63"/>
+    <polygon class="arr-inst" points="198.00,124.00 201.80,132.50 194.20,132.50"/>
+    <circle class="pin-ctrl" cx="264.00" cy="204.00" r="3.20"/>
+    <circle class="pin-ctrl" cx="322.00" cy="204.00" r="3.20"/>
+    <line class="slash-inst" x1="93.50" y1="250.80" x2="106.50" y2="241.20"/>
+    <line class="slash-inst" x1="191.50" y1="250.80" x2="204.50" y2="241.20"/>
+    <line class="slash-data" x1="381.50" y1="250.80" x2="394.50" y2="241.20"/>
+    <line class="slash-data" x1="479.50" y1="250.80" x2="492.50" y2="241.20"/>
+    <line class="slash-io" x1="654.50" y1="250.80" x2="667.50" y2="241.20"/>
+    <circle class="dot-dma" cx="426.00" cy="504.00" r="3.20"/>
+  </g>
+  <g data-layer="labels">
+    <text class="lbl-cpu" x="293.00" y="72.00" text-anchor="middle" font-size="19.5" data-zh="DSP 处理器核" data-en="DSP Processor Core">DSP 处理器核</text>
+    <text class="lbl-reg-inst" x="198.00" y="111.50" text-anchor="middle" font-size="12.5" data-zh="片上 I-Cache" data-en="On-Chip I-Cache">片上 I-Cache</text>
+    <text class="lbl-reg-sub-inst" x="206.00" y="139.00" text-anchor="start" font-size="10.5" data-zh="指令" data-en="Inst">指令</text>
+    <text class="lbl-reg-inst" x="100.00" y="173.20" text-anchor="middle" font-size="14">PM-MAR</text>
+    <text class="lbl-reg-sub-inst" x="100.00" y="192.80" text-anchor="middle" font-size="10.5" data-zh="PM 地址" data-en="PM Addr">PM 地址</text>
+    <text class="lbl-reg-inst" x="198.00" y="173.20" text-anchor="middle" font-size="14">PM-MDR</text>
+    <text class="lbl-reg-sub-inst" x="198.00" y="192.80" text-anchor="middle" font-size="10.5" data-zh="指令/数据" data-en="Inst / Data">指令/数据</text>
+    <text class="lbl-ctrl-sub" x="264.00" y="186.00" text-anchor="middle" font-size="10.5">R/W</text>
+    <text class="lbl-ctrl-sub" x="322.00" y="186.00" text-anchor="middle" font-size="10.5">R/W</text>
+    <text class="lbl-reg-data" x="388.00" y="173.20" text-anchor="middle" font-size="14">DM-MDR</text>
+    <text class="lbl-reg-sub-data" x="388.00" y="192.80" text-anchor="middle" font-size="10.5" data-zh="主数据" data-en="Main Data">主数据</text>
+    <text class="lbl-reg-data" x="486.00" y="173.20" text-anchor="middle" font-size="14">DM-MAR</text>
+    <text class="lbl-reg-sub-data" x="486.00" y="192.80" text-anchor="middle" font-size="10.5" data-zh="DM 地址" data-en="DM Addr">DM 地址</text>
+    <text class="lbl-cpu" x="661.00" y="129.57" text-anchor="middle" font-size="14.5" data-zh="I/O 控制器" data-en="I/O Controller">I/O 控制器</text>
+    <text class="lbl-cpu" x="661.00" y="148.57" text-anchor="middle" font-size="14.5">(DMA)</text>
+    <text class="lbl-reg" x="661.00" y="183.10" text-anchor="middle" font-size="12">DMA-DR</text>
+    <text class="lbl-reg-sub" x="661.00" y="196.40" text-anchor="middle" font-size="9.8" data-zh="数据缓冲" data-en="Buffer">数据缓冲</text>
+    <text class="lbl-ctrl-sub" x="574.00" y="133.00" text-anchor="middle" font-size="11" data-zh="控制" data-en="Ctrl">控制</text>
+    <text class="lbl-width-inst" x="108.50" y="250.00" text-anchor="start" font-size="11.5"><tspan class="math-var">m</tspan></text>
+    <text class="lbl-bus-inst" x="90.00" y="290.38" text-anchor="end" font-size="11.8" data-zh="PM 地址" data-en="PM Addr">PM 地址</text>
+    <text class="lbl-bus-inst" x="90.00" y="305.88" text-anchor="end" font-size="11.8">(PMA)</text>
+    <text class="lbl-width-inst" x="206.50" y="250.00" text-anchor="start" font-size="11.5"><tspan class="math-var">W</tspan><tspan dy="2.5" font-size="8.5">P</tspan></text>
+    <text class="lbl-bus-inst" x="188.00" y="282.63" text-anchor="end" font-size="11.8" data-zh="PM 数据" data-en="PM Data">PM 数据</text>
+    <text class="lbl-bus-inst" x="188.00" y="298.13" text-anchor="end" font-size="11.8">(PMD)</text>
+    <text class="lbl-bus-inst" x="188.00" y="313.63" text-anchor="end" font-size="11.8" data-zh="指令/系数" data-en="Inst/Coeff">指令/系数</text>
+    <text class="lbl-ctrl" x="257.00" y="294.00" text-anchor="end" font-size="10.8">R/W</text>
+    <text class="lbl-ctrl" x="329.00" y="294.00" text-anchor="start" font-size="10.8">R/W</text>
+    <text class="lbl-width-data" x="379.50" y="250.00" text-anchor="end" font-size="11.5"><tspan class="math-var">W</tspan><tspan dy="2.5" font-size="8.5">D</tspan></text>
+    <text class="lbl-bus-data" x="398.00" y="282.63" text-anchor="start" font-size="11.8" data-zh="DM 数据" data-en="DM Data">DM 数据</text>
+    <text class="lbl-bus-data" x="398.00" y="298.13" text-anchor="start" font-size="11.8">(DMD)</text>
+    <text class="lbl-bus-data" x="398.00" y="313.63" text-anchor="start" font-size="11.8" data-zh="主数据" data-en="Main Data">主数据</text>
+    <text class="lbl-width-data" x="477.50" y="250.00" text-anchor="end" font-size="11.5"><tspan class="math-var">n</tspan></text>
+    <text class="lbl-bus-data" x="496.00" y="290.38" text-anchor="start" font-size="11.8" data-zh="DM 地址" data-en="DM Addr">DM 地址</text>
+    <text class="lbl-bus-data" x="496.00" y="305.88" text-anchor="start" font-size="11.8">(DMA)</text>
+    <text class="lbl-width-io" x="671.00" y="250.00" text-anchor="start" font-size="11.5"></text>
+    <text class="lbl-bus-io" x="672.00" y="290.20" text-anchor="start" font-size="12">I/O</text>
+    <text class="lbl-bus-io" x="672.00" y="306.20" text-anchor="start" font-size="12" data-zh="总线" data-en="Bus">总线</text>
+    <text class="lbl-inst-hdr" x="160.00" y="396.50" text-anchor="middle" font-size="14.5" data-zh="程序存储器 (PM)" data-en="Program Memory (PM)">程序存储器 (PM)</text>
+    <text class="lbl-part-inst" x="101.00" y="442.00" text-anchor="middle" font-size="12.5" data-zh="指令区" data-en="Instructions">指令区</text>
+    <text class="lbl-part-data" x="217.00" y="442.00" text-anchor="middle" font-size="12.2" data-zh="数据 / 系数" data-en="Data / Coeffs">数据 / 系数</text>
+    <text class="lbl-reg-sub-inst" x="160.00" y="470.00" text-anchor="middle" font-size="11" data-zh="双用途地址空间" data-en="Dual-use address space">双用途地址空间</text>
+    <text class="lbl-data-hdr" x="426.00" y="396.50" text-anchor="middle" font-size="14.5" data-zh="数据存储器 (DM)" data-en="Data Memory (DM)">数据存储器 (DM)</text>
+    <text class="lbl-part-data" x="426.00" y="442.00" text-anchor="middle" font-size="13" data-zh="主数据区 (RAM)" data-en="Primary Data (RAM)">主数据区 (RAM)</text>
+    <text class="lbl-reg-sub-data" x="426.00" y="470.00" text-anchor="middle" font-size="11" data-zh="独立数据空间" data-en="Data address space">独立数据空间</text>
+    <text class="lbl-mem-hdr" x="661.00" y="396.50" text-anchor="middle" font-size="14.5" data-zh="外部 I/O" data-en="External I/O">外部 I/O</text>
+    <text class="lbl-sub" x="661.00" y="438.20" text-anchor="middle" font-size="12" data-zh="串口 / 链路口" data-en="Serial / Link">串口 / 链路口</text>
+    <text class="lbl-sub" x="661.00" y="456.20" text-anchor="middle" font-size="12" data-zh="主机 / ADC" data-en="Host / ADC">主机 / ADC</text>
+    <text class="lbl-ctrl-sub" x="367.00" y="524.00" text-anchor="middle" font-size="11.8" data-zh="DMA 直接存储访问通道（与核内访问并行）" data-en="DMA direct memory channel (parallel with core)">DMA 直接存储访问通道（与核内访问并行）</text>
+  </g>
+</svg>
+        </div>
+        <figcaption class="fig-caption" data-zh="(d) 超级哈佛架构（SHARC）" data-en="(d) Super Harvard Architecture (SHARC)">(d) 超级哈佛架构（SHARC）</figcaption>
+      </figure>
+    </div>
+
+    <div class="legend-bar" aria-label="Legend">
+      <span class="legend-item">
+        <svg viewBox="0 0 40 14"><line class="line-inst" x1="2" y1="7" x2="31" y2="7"/><line class="slash-inst" x1="12" y1="11" x2="18" y2="3"/><polygon class="arr-inst" points="38,7 29,3 29,11"/></svg>
+        <span data-zh="指令总线" data-en="Instruction Bus">指令总线</span>
+      </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 40 14"><line class="line-data" x1="9" y1="7" x2="31" y2="7"/><line class="slash-data" x1="17" y1="11" x2="23" y2="3"/><polygon class="arr-data" points="2,7 11,3 11,11"/><polygon class="arr-data" points="38,7 29,3 29,11"/></svg>
+        <span data-zh="数据总线" data-en="Data Bus">数据总线</span>
+      </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 40 14"><line class="line-uni" x1="9" y1="7" x2="31" y2="7"/><line class="slash-uni" x1="17" y1="11" x2="23" y2="3"/><polygon class="arr-uni" points="2,7 11,3 11,11"/><polygon class="arr-uni" points="38,7 29,3 29,11"/></svg>
+        <span data-zh="统一共享总线" data-en="Unified Shared Bus">统一共享总线</span>
+      </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 40 14"><line class="line-ctrl" x1="2" y1="7" x2="32" y2="7"/><polygon class="arr-ctrl" points="38,7 30,3.6 30,10.4"/></svg>
+        <span data-zh="控制总线 (R / W)" data-en="Control Bus (R / W)">控制总线 (R / W)</span>
+      </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 40 14"><line class="line-dma" x1="8" y1="7" x2="32" y2="7"/><polygon class="arr-dma" points="2,7 10,3.6 10,10.4"/><polygon class="arr-dma" points="38,7 30,3.6 30,10.4"/></svg>
+        <span data-zh="同步 / DMA 通道" data-en="Sync / DMA Channel">同步 / DMA 通道</span>
+      </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 28 14"><line class="line-uni" x1="2" y1="7" x2="26" y2="7"/><line class="slash-uni" x1="10" y1="11.5" x2="18" y2="2.5"/></svg>
+        <span data-zh="多比特总线位宽" data-en="Multi-bit Bus Width">多比特总线位宽</span>
+      </span>
+    </div>
+
+    <div class="plate-caption" data-zh="图 2  四种典型处理器存储体系结构的总线与接口寄存器组织对比" data-en="Fig. 2  Comparison of bus and interface-register organization across four processor memory architectures">图 2  四种典型处理器存储体系结构的总线与接口寄存器组织对比</div>
+  </main>
+
+<script>
+const SVG_CSS_COLOR = ".svg-bg { fill: #ffffff; }\n.zone-chip { fill: #f9fbfd; stroke: #475569; stroke-width: 1.55; stroke-dasharray: 7,4; }\n.zone-bus { fill: #f4f6f9; stroke: #cbd5e1; stroke-width: 1.1; stroke-dasharray: 4,3; }\n.iso-line { stroke: #94a3b8; stroke-width: 1.3; stroke-dasharray: 4,4; }\n.tag-bg { fill: #ffffff; stroke: #64748b; stroke-width: 1.2; }\n.tag-iso-bg { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.1; }\n\n.cpu-box { fill: #f5f7fa; stroke: #1a2433; stroke-width: 2.0; }\n.biu-box { fill: #eaeff6; stroke: #1a2433; stroke-width: 1.85; }\n.io-box { fill: #f3f4f6; stroke: #475569; stroke-width: 1.85; }\n\n.reg-uni { fill: #e3ecf6; stroke: #1a2433; stroke-width: 1.85; }\n.reg-inst { fill: #dfebf9; stroke: #1c5ca8; stroke-width: 1.85; }\n.reg-data { fill: #dceee9; stroke: #18685c; stroke-width: 1.85; }\n.cache-inst { fill: #e6effa; stroke: #1c5ca8; stroke-width: 1.85; }\n.cache-data { fill: #e2f1ed; stroke: #18685c; stroke-width: 1.85; }\n\n.mem-uni { fill: #f5f7fa; stroke: #1a2433; stroke-width: 2.0; }\n.mem-inst { fill: #edf3fb; stroke: #1c5ca8; stroke-width: 2.0; }\n.mem-data { fill: #ebf5f2; stroke: #18685c; stroke-width: 2.0; }\n.mem-part-inst { fill: #dfebf9; stroke: #1c5ca8; stroke-width: 1.35; }\n.mem-part-data { fill: #dceee9; stroke: #18685c; stroke-width: 1.35; }\n.mem-sep { stroke: #1a2433; stroke-width: 1.3; }\n.mem-sep-inst { stroke: #1c5ca8; stroke-width: 1.3; }\n.mem-sep-data { stroke: #18685c; stroke-width: 1.3; }\n.mem-sep-io { stroke: #475569; stroke-width: 1.3; }\n\n/* Single-line multi-bit buses */\n.line-uni { fill: none; stroke: #1a2433; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-inst { fill: none; stroke: #1c5ca8; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-data { fill: none; stroke: #18685c; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-io { fill: none; stroke: #475569; stroke-width: 3.0; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-sub-inst { fill: none; stroke: #1c5ca8; stroke-width: 2.1; stroke-linecap: butt; }\n\n/* Single-line bus width slash ticks */\n.slash-uni { stroke: #1a2433; stroke-width: 1.75; stroke-linecap: round; }\n.slash-inst { stroke: #1c5ca8; stroke-width: 1.75; stroke-linecap: round; }\n.slash-data { stroke: #18685c; stroke-width: 1.75; stroke-linecap: round; }\n.slash-io { stroke: #475569; stroke-width: 1.75; stroke-linecap: round; }\n\n/* Control, coherence and DMA single lines */\n.line-ctrl { fill: none; stroke: #4b5563; stroke-width: 1.65; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-coh { fill: none; stroke: #475569; stroke-width: 1.65; stroke-dasharray: 5,3.2; stroke-linecap: butt; }\n.line-dma { fill: none; stroke: #475569; stroke-width: 1.85; stroke-dasharray: 6,3.5; stroke-linecap: butt; stroke-linejoin: miter; }\n\n.arr-uni { fill: #1a2433; stroke: none; }\n.arr-inst { fill: #1c5ca8; stroke: none; }\n.arr-data { fill: #18685c; stroke: none; }\n.arr-io { fill: #475569; stroke: none; }\n.arr-ctrl { fill: #4b5563; stroke: none; }\n.arr-dma { fill: #475569; stroke: none; }\n\n.pin-ctrl { fill: #ffffff; stroke: #4b5563; stroke-width: 1.5; }\n.dot-dma { fill: #475569; stroke: none; }\n\ntext { font-family: \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"DejaVu Sans\", \"Helvetica Neue\", Arial, sans-serif; }\n.math-var { font-family: \"Helvetica Neue\", Arial, \"PingFang SC\", \"Noto Sans CJK SC\", \"DejaVu Sans\", sans-serif; font-style: italic; }\n.lbl-zone { fill: #1e293b; font-weight: 700; }\n.lbl-iso { fill: #475569; font-weight: 600; }\n.lbl-cpu { fill: #111827; font-weight: 700; }\n.lbl-reg { fill: #111827; font-weight: 700; }\n.lbl-reg-inst { fill: #12427d; font-weight: 700; }\n.lbl-reg-data { fill: #0e4d44; font-weight: 700; }\n.lbl-reg-sub { fill: #334155; font-weight: 500; }\n.lbl-reg-sub-inst { fill: #1e4f8a; font-weight: 500; }\n.lbl-reg-sub-data { fill: #175c52; font-weight: 500; }\n.lbl-bus-uni { fill: #1a2433; font-weight: 600; }\n.lbl-bus-inst { fill: #144886; font-weight: 600; }\n.lbl-bus-data { fill: #11574d; font-weight: 600; }\n.lbl-bus-io { fill: #334155; font-weight: 600; }\n.lbl-bus-sub { fill: #475569; font-weight: 500; }\n.lbl-bus-band { fill: #475569; font-weight: 600; }\n.lbl-ctrl { fill: #374151; font-weight: 600; }\n.lbl-ctrl-sub { fill: #4b5563; font-weight: 500; }\n.lbl-width-uni { fill: #1a2433; font-weight: 600; }\n.lbl-width-inst { fill: #144886; font-weight: 600; }\n.lbl-width-data { fill: #11574d; font-weight: 600; }\n.lbl-width-io { fill: #334155; font-weight: 600; }\n.lbl-mem-hdr { fill: #111827; font-weight: 700; }\n.lbl-inst-hdr { fill: #12427d; font-weight: 700; }\n.lbl-data-hdr { fill: #0e4d44; font-weight: 700; }\n.lbl-part-inst { fill: #144886; font-weight: 600; }\n.lbl-part-data { fill: #11574d; font-weight: 600; }\n.lbl-sub { fill: #334155; font-weight: 500; }\n.lbl-addr { font-family: \"DejaVu Sans Mono\", \"SFMono-Regular\", Consolas, monospace; fill: #334155; font-weight: 600; }\n";
+const SVG_CSS_BW = ".svg-bg { fill: #ffffff; }\n.zone-chip { fill: #ffffff; stroke: #000000; stroke-width: 1.5; stroke-dasharray: 7,4; }\n.zone-bus { fill: #fafafa; stroke: #777777; stroke-width: 1.05; stroke-dasharray: 4,3; }\n.iso-line { stroke: #333333; stroke-width: 1.3; stroke-dasharray: 4,4; }\n.tag-bg { fill: #ffffff; stroke: #000000; stroke-width: 1.15; }\n.tag-iso-bg { fill: #ffffff; stroke: #333333; stroke-width: 1.05; }\n\n.cpu-box { fill: #f7f7f7; stroke: #000000; stroke-width: 2.0; }\n.biu-box { fill: #efefef; stroke: #000000; stroke-width: 1.85; }\n.io-box { fill: #f4f4f4; stroke: #000000; stroke-width: 1.85; }\n\n.reg-uni { fill: #ededed; stroke: #000000; stroke-width: 1.85; }\n.reg-inst { fill: #ffffff; stroke: #000000; stroke-width: 1.85; }\n.reg-data { fill: #e4e4e4; stroke: #000000; stroke-width: 1.85; }\n.cache-inst { fill: #ffffff; stroke: #000000; stroke-width: 1.85; }\n.cache-data { fill: #e6e6e6; stroke: #000000; stroke-width: 1.85; }\n\n.mem-uni { fill: #fafafa; stroke: #000000; stroke-width: 2.0; }\n.mem-inst { fill: #ffffff; stroke: #000000; stroke-width: 2.0; }\n.mem-data { fill: #f1f1f1; stroke: #000000; stroke-width: 2.0; }\n.mem-part-inst { fill: #ffffff; stroke: #000000; stroke-width: 1.3; }\n.mem-part-data { fill: #e7e7e7; stroke: #000000; stroke-width: 1.3; }\n.mem-sep, .mem-sep-inst, .mem-sep-data, .mem-sep-io { stroke: #000000; stroke-width: 1.3; }\n\n.line-uni, .line-inst, .line-data, .line-io { fill: none; stroke: #000000; stroke-width: 3.1; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-sub-inst { fill: none; stroke: #000000; stroke-width: 2.0; stroke-linecap: butt; }\n\n.slash-uni, .slash-inst, .slash-data, .slash-io { stroke: #000000; stroke-width: 1.75; stroke-linecap: round; }\n\n.line-ctrl { fill: none; stroke: #111111; stroke-width: 1.5; stroke-dasharray: 4.5,2.6; stroke-linecap: butt; stroke-linejoin: miter; }\n.line-coh { fill: none; stroke: #000000; stroke-width: 1.6; stroke-dasharray: 5,3.2; stroke-linecap: butt; }\n.line-dma { fill: none; stroke: #000000; stroke-width: 1.8; stroke-dasharray: 6,3.5; stroke-linecap: butt; stroke-linejoin: miter; }\n\n.arr-uni, .arr-inst, .arr-data, .arr-io, .arr-ctrl, .arr-dma, .dot-dma { fill: #000000; stroke: none; }\n.pin-ctrl { fill: #ffffff; stroke: #000000; stroke-width: 1.5; }\n\ntext { font-family: \"Noto Sans CJK SC\", \"PingFang SC\", \"Microsoft YaHei\", \"DejaVu Sans\", \"Helvetica Neue\", Arial, sans-serif; fill: #000000; }\n.math-var { font-family: \"Helvetica Neue\", Arial, \"PingFang SC\", \"Noto Sans CJK SC\", \"DejaVu Sans\", sans-serif; font-style: italic; }\n.lbl-addr { font-family: \"DejaVu Sans Mono\", \"SFMono-Regular\", Consolas, monospace; fill: #000000; font-weight: 600; }\n.lbl-zone, .lbl-cpu, .lbl-reg, .lbl-reg-inst, .lbl-reg-data,\n.lbl-mem-hdr, .lbl-inst-hdr, .lbl-data-hdr { font-weight: 700; }\n.lbl-iso, .lbl-bus-uni, .lbl-bus-inst, .lbl-bus-data, .lbl-bus-io,\n.lbl-bus-band, .lbl-ctrl, .lbl-width-uni, .lbl-width-inst, .lbl-width-data,\n.lbl-width-io, .lbl-part-inst, .lbl-part-data { font-weight: 600; }\n.lbl-reg-sub, .lbl-reg-sub-inst, .lbl-reg-sub-data, .lbl-bus-sub,\n.lbl-ctrl-sub, .lbl-sub { font-weight: 500; }\n";
+let currentLang = 'zh';
+let currentTheme = 'color';
+
+function setLang(lang) {
+  currentLang = lang;
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('btn-zh').classList.toggle('active', lang === 'zh');
+  document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+  document.querySelectorAll('[data-zh][data-en]').forEach(el => {
+    const val = el.getAttribute(lang === 'zh' ? 'data-zh' : 'data-en');
+    if (el.getAttribute('data-i18n-html') === '1') {
+      el.innerHTML = val;
+    } else {
+      el.textContent = val;
+    }
+  });
+}
+
+function setLayout(mode) {
+  document.body.classList.toggle('layout-2x2', mode === '2x2');
+  document.body.classList.toggle('layout-1x4', mode === '1x4');
+  document.getElementById('btn-2x2').classList.toggle('active', mode === '2x2');
+  document.getElementById('btn-1x4').classList.toggle('active', mode === '1x4');
+}
+
+function setTheme(theme) {
+  currentTheme = theme;
+  document.body.classList.toggle('theme-color', theme === 'color');
+  document.body.classList.toggle('theme-bw', theme === 'bw');
+  document.getElementById('btn-color').classList.toggle('active', theme === 'color');
+  document.getElementById('btn-bw').classList.toggle('active', theme === 'bw');
+  document.getElementById('svg-theme-style').textContent =
+    theme === 'bw' ? SVG_CSS_BW : SVG_CSS_COLOR;
+}
+
+function buildStandaloneSVG(svgId) {
+  const src = document.getElementById(svgId);
+  const clone = src.cloneNode(true);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  styleEl.textContent = currentTheme === 'bw' ? SVG_CSS_BW : SVG_CSS_COLOR;
+  clone.insertBefore(styleEl, clone.firstChild);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportSVG(svgId, baseName) {
+  const suffix = currentLang + (currentTheme === 'bw' ? '_bw' : '');
+  const xml = buildStandaloneSVG(svgId);
+  triggerDownload(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}_${suffix}.svg`);
+}
+
+function exportAllSVG() {
+  ['a', 'b', 'c', 'd'].forEach((k, idx) => {
+    setTimeout(() => exportSVG(`svg-${k}`, `memory_arch_${k}`), idx * 180);
+  });
+}
+
+function exportPNG(svgId, baseName, scale = 3) {
+  const suffix = currentLang + (currentTheme === 'bw' ? '_bw' : '');
+  const xml = buildStandaloneSVG(svgId);
+  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 760 * scale;
+    canvas.height = 540 * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    canvas.toBlob(blob => {
+      if (blob) triggerDownload(blob, `${baseName}_${suffix}_${scale}x.png`);
+    }, 'image/png');
+  };
+  img.src = url;
+}
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a660fe85f9bda0b0',t:'MTc5NjYxOTkxNQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a660fe85f9bda0b0',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

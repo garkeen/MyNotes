@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>图 18–21 · 多周期 CPU（含 4 级优先级中断）硬连线与微程序控制器实现</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif;
+    background: #eef1f5; color: #111827; line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+  .toolbar {
+    position: sticky; top: 0; z-index: 30;
+    background: #1a2433; color: #f8fafc; padding: 9px 18px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+  }
+  .toolbar-title { font-size: 13.2px; font-weight: 700; white-space: nowrap; }
+  .toolbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .seg-group {
+    display: inline-flex; flex-wrap: wrap;
+    background: rgba(255,255,255,0.08); border-radius: 5px; padding: 2px;
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+  .toolbar button {
+    appearance: none; border: none; background: transparent; color: #f8fafc;
+    font: inherit; font-size: 11.8px; font-weight: 600;
+    padding: 4px 8.5px; border-radius: 3.5px; cursor: pointer; white-space: nowrap;
+  }
+  .toolbar button:hover { background: rgba(255,255,255,0.18); }
+  .toolbar button.active { background: #ffffff; color: #111827; }
+  .toolbar button.action-btn {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2);
+    padding: 4.5px 9px; border-radius: 4px;
+  }
+  .sheet {
+    max-width: 1480px; margin: 16px auto 28px; padding: 14px 18px;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+  .fig-card {
+    background: #ffffff; border: 1px solid #d5dce4;
+    padding: 15px 18px 13px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    break-inside: avoid;
+  }
+  .fig-card.hidden { display: none; }
+  .fig-cap {
+    font-size: 13.8px; font-weight: 700; color: #0f172a;
+    margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1.5px solid #1a2433;
+  }
+  .sub-cap { font-size: 12.0px; font-weight: 700; color: #0f172a; margin: 14px 0 6px; }
+  .sub-cap:first-child { margin-top: 2px; }
+  .svg-frame { width: 100%; overflow-x: auto; }
+  .svg-frame svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+  .fig-note {
+    margin-top: 8px; padding-top: 6px; border-top: 1px solid #e2e8f0;
+    font-size: 10.9px; color: #334155;
+    font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1.18fr 1fr; gap: 12px; }
+  @media (max-width: 1080px) { .grid-2 { grid-template-columns: 1fr; } }
+  .tbl-wrap { width: 100%; overflow-x: auto; }
+  .ctrl-tbl {
+    width: 100%; border-collapse: collapse; font-size: 10.2px;
+    font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace;
+  }
+  .ctrl-tbl.tbl-compact { font-size: 8.65px; }
+  .ctrl-tbl th, .ctrl-tbl td {
+    border: 1px solid #cbd5e1; padding: 3.5px 4px; text-align: center; white-space: nowrap;
+  }
+  .ctrl-tbl.tbl-compact th, .ctrl-tbl.tbl-compact td { padding: 2.5px 2.1px; }
+  .ctrl-tbl thead tr:first-child th {
+    background: #1a2433; color: #f8fafc; font-weight: 700; font-size: 9.8px;
+  }
+  .ctrl-tbl thead tr:first-child th.th-new-top { background: #12437d; color: #ffffff; }
+  .th-meta { background: #edf2f8; color: #0f172a; font-weight: 700; }
+  .th-sig { background: #f4f6f9; color: #0f172a; font-weight: 700; font-size: 8.2px; }
+  .th-new { background: #e1ecf8; color: #12437d; font-weight: 700; font-size: 8.2px; }
+  .td-sid { text-align: left !important; padding-left: 5px !important; background: #f8fafc; }
+  .td-c { font-weight: 600; color: #334155; }
+  .td-code { color: #0f172a; font-weight: 700; }
+  .td-ins { text-align: left !important; color: #334155; }
+  .td-rtl { text-align: left !important; color: #0f172a; }
+  .td-one { background: #dbe7f5; color: #0f294a; font-weight: 800; }
+  .td-z { color: #94a3b8; }
+  .td-x { color: #cbd5e1; }
+  .td-hex { font-size: 8.1px; color: #1e293b; background: #f8fafc; }
+  .td-hex-hi { font-size: 8.1px; color: #12437d; font-weight: 700; background: #eef4fb; }
+  .row-id td { background-color: #f3f6fa; }
+  .row-sys td { background-color: #f4f8fd; }
+  .row-sys .td-one { background-color: #cfe0f5; }
+  .row-hw td { background-color: #eaf2fb; border-top: 1.4px solid #1c5ca8; border-bottom: 1.4px solid #1c5ca8; }
+  .row-hw .td-one { background-color: #b9d3f0; }
+  body.bw .fig-cap { border-bottom-color: #000000; }
+  body.bw .ctrl-tbl thead tr:first-child th,
+  body.bw .ctrl-tbl thead tr:first-child th.th-new-top { background: #000000; color: #ffffff; }
+  body.bw .th-meta, body.bw .th-sig, body.bw .th-new, body.bw .td-sid { background: #f2f2f2; color: #000000; }
+  body.bw .td-one { background: #d4d4d4; color: #000000; }
+  body.bw .td-hex-hi { background: #ededed; color: #000000; }
+  body.bw .row-hw td, body.bw .row-sys td { background-color: #f5f5f5; border-color: #000000; }
+  @media print {
+    body { background: #ffffff; }
+    .toolbar { display: none !important; }
+    .sheet { margin: 0; padding: 0; max-width: none; gap: 12px; }
+    .fig-card { border: none; box-shadow: none; padding: 6px 0; }
+    .fig-card.hidden { display: block !important; }
+    @page { size: A4 landscape; margin: 9mm; }
+  }
+</style>
+</head>
+<body>
+<header class="toolbar">
+  <div class="toolbar-title"
+       data-zh="图 18–21 · 多周期 CPU（4 级优先级中断）硬连线与微程序控制器"
+       data-en="Figs. 18–21 · Multi-Cycle CPU Hardwired &amp; Microprogrammed Control Units">图 18–21 · 多周期 CPU（4 级优先级中断）硬连线与微程序控制器</div>
+  <div class="toolbar-controls">
+    <div class="seg-group" id="view-tabs">
+      <button type="button" data-view="all" class="active" data-zh="全部" data-en="All">全部</button>
+      <button type="button" data-view="fsm" data-zh="图18 FSM" data-en="Fig.18 FSM">图18 FSM</button>
+      <button type="button" data-view="hw" data-zh="图19 硬连线" data-en="Fig.19 HW">图19 硬连线</button>
+      <button type="button" data-view="mp" data-zh="图20 微程序" data-en="Fig.20 uProg">图20 微程序</button>
+      <button type="button" data-view="enc" data-zh="图21 编码" data-en="Fig.21 Enc">图21 编码</button>
+      <button type="button" data-view="tbl" data-zh="控存与真值表" data-en="Tables">控存与真值表</button>
+    </div>
+    <div class="seg-group" id="lang-tabs">
+      <button type="button" data-lang="zh" class="active">中文</button>
+      <button type="button" data-lang="en">English</button>
+    </div>
+    <div class="seg-group" id="theme-tabs">
+      <button type="button" data-theme="slate" class="active" data-zh="学术蓝灰" data-en="Slate">学术蓝灰</button>
+      <button type="button" data-theme="bw" data-zh="黑白印刷" data-en="B/W Print">黑白印刷</button>
+    </div>
+    <button type="button" class="action-btn" id="btn-svg" data-zh="导出 SVG" data-en="Export SVG">导出 SVG</button>
+    <button type="button" class="action-btn" id="btn-png" data-zh="导出 3× PNG" data-en="Export 3x PNG">导出 3× PNG</button>
+    <button type="button" class="action-btn" id="btn-print" data-zh="打印 / PDF" data-en="Print / PDF">打印 / PDF</button>
+  </div>
+</header>
+
+<main class="sheet">
+  <section class="fig-card" data-card="fsm">
+    <div class="fig-cap"
+         data-zh="图 18 · 带 4 级优先级中断的多周期 Moore FSM（33 态 S0–S32 · 常规态折叠 + 判别测试码 P[2:0] 标注）"
+         data-en="Fig. 18 · Multi-Cycle Moore FSM with 4-Level Priority Interrupts (33 States · Folded Regular + P[2:0] Tags)">图 18 · 带 4 级优先级中断的多周期 Moore FSM（33 态 S0–S32 · 常规态折叠 + 判别测试码 P[2:0] 标注）</div>
+    <div class="svg-frame"><svg id="svg-cu-fsm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 488" width="1320" height="488">
+<style>
+  .canvas-bg { fill: #ffffff; }
+  .wire { stroke: #1a2433; stroke-width: 1.55; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new { stroke: #1c5ca8; stroke-width: 1.75; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new-ctrl { stroke: #1c5ca8; stroke-width: 1.25; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-ctrl { stroke: #4b5563; stroke-width: 1.2; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-clk { stroke: #4b5563; stroke-width: 1.05; fill: none; }
+  .wire-omit { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }
+  .tick { stroke: #1a2433; stroke-width: 1.3; }
+  .tick-mem { stroke: #1c5ca8; stroke-width: 1.4; }
+  .arrow { fill: #1a2433; }
+  .arrow-mem { fill: #1c5ca8; }
+  .arrow-ctrl { fill: #4b5563; }
+  .dot { fill: #1a2433; }
+  .dot-mem { fill: #1c5ca8; }
+  .dot-ctrl { fill: #4b5563; }
+  .zone-ctrl { fill: #f5f8fc; stroke: #b8cde3; stroke-width: 1.1; }
+  .zone-entry { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.1; }
+  .box-reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mem, .box-ctrl { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }
+  .box-new { fill: #e1ecf8; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .mem-isr { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.0; }
+  .mem-isr-hi { fill: #eef4fb; stroke: #1c5ca8; stroke-width: 1.15; }
+  .clk-tri { fill: none; stroke: #1a2433; stroke-width: 1.15; stroke-linejoin: miter; }
+  .fsm-box { fill: #ffffff; stroke: #1a2433; stroke-width: 1.45; }
+  .fsm-box-dash { fill: #f8fafc; stroke: #64748b; stroke-width: 1.45; stroke-dasharray: 6 3; }
+  .fsm-box-new { fill: #ffffff; stroke: #1c5ca8; stroke-width: 1.85; }
+  .fsm-hdr { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-sh { fill: #dde6f2; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-new { fill: #d7e6f7; stroke: #1c5ca8; stroke-width: 1.05; }
+  .fsm-dia { fill: #e6eff9; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .bar-op { fill: #1a2433; stroke: #1a2433; stroke-width: 0.6; }
+  .bar-p { fill: #1c5ca8; stroke: #1c5ca8; stroke-width: 0.6; }
+  .bar-nxt { fill: #8fb4dc; stroke: #1c5ca8; stroke-width: 0.6; }
+  text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif; }
+  .lbl-panel { font-size: 12.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-zone { font-size: 10.8px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-box { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+  .lbl-new-box { font-size: 12.0px; font-weight: 700; fill: #12437d; }
+  .lbl-new-box-sm { font-size: 10.6px; font-weight: 700; fill: #12437d; }
+  .lbl-mux { font-size: 10.8px; font-weight: 700; fill: #0f172a; }
+  .lbl-sub { font-size: 10.0px; fill: #334155; }
+  .lbl-sub-xs { font-size: 9.0px; fill: #475569; }
+  .lbl-new-xs { font-size: 9.1px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-pin-sm { font-size: 9.2px; font-weight: 600; fill: #1e293b; }
+  .lbl-pin-xs { font-size: 8.4px; font-weight: 600; fill: #334155; }
+  .lbl-bit { font-size: 9.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-bit-mem { font-size: 9.2px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-fsm-id { font-size: 10.3px; font-weight: 700; fill: #0f172a; }
+  .lbl-addr-tag { font-size: 8.6px; font-weight: 700; fill: #1c5ca8; font-family: "DejaVu Sans Mono", monospace; }
+  .lbl-fsm-rtl { font-size: 9.6px; font-weight: 600; fill: #0f172a; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-fsm-sig { font-size: 8.5px; fill: #475569; }
+  .lbl-mono-xs { font-size: 8.9px; fill: #1e293b; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-bar-w { font-size: 8.6px; font-weight: 700; fill: #ffffff; font-family: "DejaVu Sans Mono", monospace; }
+  /* Monochrome B/W Print Theme */
+  .bw .wire-new, .bw .tick-mem { stroke: #000000; }
+  .bw .wire-ctrl, .bw .wire-new-ctrl { stroke: #222222; stroke-dasharray: 4 2.5; }
+  .bw .arrow-mem, .bw .arrow-ctrl, .bw .dot-mem, .bw .dot-ctrl { fill: #000000; }
+  .bw .box-reg, .bw .box-mem, .bw .box-ctrl, .bw .box-mux, .bw .fsm-box { fill: #ffffff; stroke: #000000; }
+  .bw .box-new, .bw .fsm-dia, .bw .mem-isr-hi { fill: #efefef; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-box-new { fill: #ffffff; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-hdr, .bw .fsm-hdr-sh { fill: #f2f2f2; stroke: #000000; }
+  .bw .fsm-hdr-new { fill: #dcdcdc; stroke: #000000; }
+  .bw .zone-ctrl, .bw .zone-entry { fill: #fafafa; stroke: #777777; }
+  .bw .lbl-zone, .bw .lbl-new-box, .bw .lbl-new-box-sm, .bw .lbl-new-xs, .bw .lbl-bit-mem, .bw .lbl-addr-tag { fill: #000000; }
+  .bw .bar-op { fill: #111111; stroke: #000000; }
+  .bw .bar-p { fill: #666666; stroke: #000000; }
+  .bw .bar-nxt { fill: #cccccc; stroke: #000000; }
+</style>
+<rect class="canvas-bg" x="0" y="0" width="1320" height="488"/>
+<rect class="zone-ctrl" x="558.0" y="294.0" width="666.0" height="98.0"/>
+<rect class="zone-entry" x="44.0" y="444.0" width="1250.0" height="29.0"/>
+<line class="wire" x1="196.0" y1="74.5" x2="218.4" y2="74.5"/>
+<polygon class="arrow" points="222.0,74.5 216.5,76.8 216.5,72.2"/>
+<line class="wire" x1="374.0" y1="74.5" x2="396.4" y2="74.5"/>
+<polygon class="arrow" points="400.0,74.5 394.5,76.8 394.5,72.2"/>
+<line class="wire" x1="552.0" y1="74.5" x2="574.4" y2="74.5"/>
+<polygon class="arrow" points="578.0,74.5 572.5,76.8 572.5,72.2"/>
+<line class="wire" x1="730.0" y1="74.5" x2="752.4" y2="74.5"/>
+<polygon class="arrow" points="756.0,74.5 750.5,76.8 750.5,72.2"/>
+<line class="wire" x1="908.0" y1="74.5" x2="930.4" y2="74.5"/>
+<polygon class="arrow" points="934.0,74.5 928.5,76.8 928.5,72.2"/>
+<line class="wire" x1="1086.0" y1="74.5" x2="1108.4" y2="74.5"/>
+<polygon class="arrow" points="1112.0,74.5 1106.5,76.8 1106.5,72.2"/>
+<line class="wire-new" x1="10.0" y1="74.5" x2="40.4" y2="74.5"/>
+<polygon class="arrow-mem" points="44.0,74.5 38.5,76.8 38.5,72.2"/>
+<polyline class="wire" points="1188.0,105.0 1188.0,142.0 178.0,142.0"/>
+<line class="wire" x1="178.0" y1="142.0" x2="178.0" y2="170.1"/>
+<polygon class="arrow" points="178.0,174.0 175.5,168.0 180.5,168.0"/>
+<circle class="dot" cx="552.0" cy="142.0" r="2.7"/>
+<line class="wire-new" x1="552.0" y1="142.0" x2="552.0" y2="174.2"/>
+<polygon class="arrow-mem" points="552.0,178.0 549.6,172.2 554.4,172.2"/>
+<line class="wire-ctrl" x1="552.0" y1="240.0" x2="552.0" y2="268.0"/>
+<circle class="dot" cx="750.0" cy="142.0" r="2.7"/>
+<line class="wire-new" x1="750.0" y1="142.0" x2="750.0" y2="174.2"/>
+<polygon class="arrow-mem" points="750.0,178.0 747.6,172.2 752.4,172.2"/>
+<line class="wire-ctrl" x1="750.0" y1="240.0" x2="750.0" y2="268.0"/>
+<circle class="dot-ctrl" cx="750.0" cy="268.0" r="2.3"/>
+<circle class="dot" cx="948.0" cy="142.0" r="2.7"/>
+<line class="wire-new" x1="948.0" y1="142.0" x2="948.0" y2="174.2"/>
+<polygon class="arrow-mem" points="948.0,178.0 945.6,172.2 950.4,172.2"/>
+<line class="wire-ctrl" x1="948.0" y1="240.0" x2="948.0" y2="268.0"/>
+<circle class="dot-ctrl" cx="948.0" cy="268.0" r="2.3"/>
+<circle class="dot" cx="1146.0" cy="142.0" r="2.7"/>
+<line class="wire-new" x1="1146.0" y1="142.0" x2="1146.0" y2="174.2"/>
+<polygon class="arrow-mem" points="1146.0,178.0 1143.6,172.2 1148.4,172.2"/>
+<line class="wire-ctrl" x1="1146.0" y1="240.0" x2="1146.0" y2="268.0"/>
+<circle class="dot-ctrl" cx="1146.0" cy="268.0" r="2.3"/>
+<line class="wire-ctrl" x1="552.0" y1="268.0" x2="1294.0" y2="268.0"/>
+<circle class="dot" cx="1294.0" cy="268.0" r="2.5"/>
+<circle class="dot" cx="364.0" cy="142.0" r="2.7"/>
+<line class="wire" x1="364.0" y1="142.0" x2="364.0" y2="306.2"/>
+<polygon class="arrow" points="364.0,310.0 361.6,304.2 366.4,304.2"/>
+<polyline class="wire" points="178.0,270.0 178.0,344.0 266.2,344.0"/>
+<polygon class="arrow" points="270.0,344.0 264.2,346.4 264.2,341.6"/>
+<line class="wire-new" x1="458.0" y1="344.0" x2="570.1" y2="344.0"/>
+<polygon class="arrow-mem" points="574.0,344.0 568.0,346.5 568.0,341.5"/>
+<line class="wire-new" x1="866.0" y1="344.0" x2="912.2" y2="344.0"/>
+<polygon class="arrow-mem" points="916.0,344.0 910.2,346.4 910.2,341.6"/>
+<line class="wire-new" x1="1208.0" y1="344.0" x2="1294.0" y2="344.0"/>
+<circle class="dot-mem" cx="1294.0" cy="344.0" r="2.6"/>
+<polyline class="wire" points="364.0,378.0 364.0,418.0 1294.0,418.0 1294.0,20.0 120.0,20.0 120.0,40.1"/>
+<polygon class="arrow" points="120.0,44.0 117.5,38.0 122.5,38.0"/>
+<rect class="fsm-box" x="44.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="44.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="222.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="222.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="400.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="400.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="578.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="578.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="756.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="756.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="934.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr" x="934.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box" x="1112.0" y="44.0" width="152.0" height="61.0"/>
+<rect class="fsm-hdr-sh" x="1112.0" y="44.0" width="152.0" height="20.0"/>
+<rect class="fsm-box-dash" x="38.0" y="174.0" width="280.0" height="96.0"/>
+<rect class="fsm-hdr" x="38.0" y="174.0" width="280.0" height="21.0"/>
+<rect class="fsm-box-new" x="466.0" y="178.0" width="172.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="466.0" y="178.0" width="172.0" height="20.0"/>
+<rect class="fsm-box-new" x="664.0" y="178.0" width="172.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="664.0" y="178.0" width="172.0" height="20.0"/>
+<rect class="fsm-box-new" x="862.0" y="178.0" width="172.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="862.0" y="178.0" width="172.0" height="20.0"/>
+<rect class="fsm-box-new" x="1060.0" y="178.0" width="172.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="1060.0" y="178.0" width="172.0" height="20.0"/>
+<polygon class="fsm-dia" points="364.0,310.0 458.0,344.0 364.0,378.0 270.0,344.0"/>
+<rect class="fsm-box-new" x="574.0" y="318.0" width="292.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="574.0" y="318.0" width="292.0" height="20.0"/>
+<rect class="fsm-box-new" x="916.0" y="318.0" width="292.0" height="62.0"/>
+<rect class="fsm-hdr-new" x="916.0" y="318.0" width="292.0" height="20.0"/>
+<text class="lbl-addr-tag" x="50.0" y="57.5" text-anchor="start">0x00</text>
+<text class="lbl-fsm-id" x="132.0" y="57.5" text-anchor="middle">S0 · IF_A0</text>
+<text class="lbl-fsm-rtl" x="120.0" y="80.0" text-anchor="middle">MAR &lt;= PC</text>
+<text class="lbl-fsm-sig" x="120.0" y="95.0" text-anchor="middle">PC_out, MAR_in</text>
+<text class="lbl-addr-tag" x="228.0" y="57.5" text-anchor="start">0x01</text>
+<text class="lbl-fsm-id" x="310.0" y="57.5" text-anchor="middle">S1 · IF_R0</text>
+<text class="lbl-fsm-rtl" x="298.0" y="80.0" text-anchor="middle">MDR_lo&lt;=MEM; PC++</text>
+<text class="lbl-fsm-sig" x="298.0" y="95.0" text-anchor="middle">MEM_rd, MDR_lo_inE, PC_inc</text>
+<text class="lbl-addr-tag" x="406.0" y="57.5" text-anchor="start">0x02</text>
+<text class="lbl-fsm-id" x="488.0" y="57.5" text-anchor="middle">S2 · IF_L0</text>
+<text class="lbl-fsm-rtl" x="476.0" y="80.0" text-anchor="middle">IR_lo &lt;= MDR_lo</text>
+<text class="lbl-fsm-sig" x="476.0" y="95.0" text-anchor="middle">MDR_out, IR_lo_in</text>
+<text class="lbl-addr-tag" x="584.0" y="57.5" text-anchor="start">0x03</text>
+<text class="lbl-fsm-id" x="666.0" y="57.5" text-anchor="middle">S3 · IF_A1</text>
+<text class="lbl-fsm-rtl" x="654.0" y="80.0" text-anchor="middle">MAR &lt;= PC</text>
+<text class="lbl-fsm-sig" x="654.0" y="95.0" text-anchor="middle">PC_out, MAR_in</text>
+<text class="lbl-addr-tag" x="762.0" y="57.5" text-anchor="start">0x04</text>
+<text class="lbl-fsm-id" x="844.0" y="57.5" text-anchor="middle">S4 · IF_R1</text>
+<text class="lbl-fsm-rtl" x="832.0" y="80.0" text-anchor="middle">MDR_lo&lt;=MEM; PC++</text>
+<text class="lbl-fsm-sig" x="832.0" y="95.0" text-anchor="middle">MEM_rd, MDR_lo_inE, PC_inc</text>
+<text class="lbl-addr-tag" x="940.0" y="57.5" text-anchor="start">0x05</text>
+<text class="lbl-fsm-id" x="1022.0" y="57.5" text-anchor="middle">S5 · IF_L1</text>
+<text class="lbl-fsm-rtl" x="1010.0" y="80.0" text-anchor="middle">IR_hi &lt;= MDR_lo</text>
+<text class="lbl-fsm-sig" x="1010.0" y="95.0" text-anchor="middle">MDR_out, IR_hi_in</text>
+<text class="lbl-addr-tag" x="1118.0" y="57.5" text-anchor="start">0x06</text>
+<text class="lbl-fsm-id" x="1200.0" y="57.5" text-anchor="middle">S6 · ID</text>
+<text class="lbl-fsm-rtl" x="1188.0" y="80.0" text-anchor="middle" data-zh="译码 op / funct" data-en="Decode op / funct">译码 op / funct</text>
+<text class="lbl-fsm-sig" x="1188.0" y="95.0" text-anchor="middle" data-zh="全 0（含 op=0111）" data-en="All 0 (incl. op=0111)">全 0（含 op=0111）</text>
+<text class="lbl-pin-sm" x="24.0" y="67.5" text-anchor="middle">rst</text>
+<text class="lbl-new-xs" x="24.0" y="87.0" text-anchor="middle">IE,IM=0</text>
+<text class="lbl-new-xs" x="1180.0" y="121.0" text-anchor="end">P=100 (P_ID · ROM b00)</text>
+<text class="lbl-fsm-id" x="178.0" y="188.2" text-anchor="middle" data-zh="0x07..0x1A · S7–S26（常规指令折叠）" data-en="0x07..0x1A · S7–S26 (Folded Regular)">0x07..0x1A · S7–S26（常规指令折叠）</text>
+<text class="lbl-fsm-rtl" x="178.0" y="212.0" text-anchor="middle">ADD / SUB / ADDI / LW / SW / BEQ / J</text>
+<text class="lbl-new-xs" x="178.0" y="229.0" text-anchor="middle" data-zh="内部分支：P=101@S7 · 110@S11 · 111@S13 · 010@S23" data-en="Branches: P=101@S7 · 110@S11 · 111@S13 · 010@S23">内部分支：P=101@S7 · 110@S11 · 111@S13 · 010@S23</text>
+<text class="lbl-fsm-sig" x="178.0" y="245.0" text-anchor="middle" data-zh="7 个常规末态：S10/12/17/21/23[ZF=0]/25/26" data-en="7 terminals: S10/12/17/21/23[ZF=0]/25/26">7 个常规末态：S10/12/17/21/23[ZF=0]/25/26</text>
+<text class="lbl-sub-xs" x="178.0" y="260.0" text-anchor="middle" data-zh="（完整 20 态逐拍展开见图 11 及下方表 5d）" data-en="(Full 20 states in Fig. 11 &amp; Table 5d below)">（完整 20 态逐拍展开见图 11 及下方表 5d）</text>
+<text class="lbl-fsm-sig" x="178.0" y="136.0" text-anchor="middle" data-zh="op = 0001..0110（7 条）" data-en="op = 0001..0110 (7 instrs)">op = 0001..0110（7 条）</text>
+<text class="lbl-new-xs" x="552.0" y="136.0" text-anchor="middle">0111 / 000</text>
+<text class="lbl-addr-tag" x="472.0" y="191.5" text-anchor="start">0x1B</text>
+<text class="lbl-fsm-id" x="564.0" y="191.5" text-anchor="middle">S27 · EI</text>
+<text class="lbl-fsm-rtl" x="552.0" y="214.0" text-anchor="middle">IE &lt;= 1</text>
+<text class="lbl-fsm-sig" x="552.0" y="229.0" text-anchor="middle">IE_set=1 (CPI=8)</text>
+<text class="lbl-new-xs" x="750.0" y="136.0" text-anchor="middle">0111 / 001</text>
+<text class="lbl-addr-tag" x="670.0" y="191.5" text-anchor="start">0x1C</text>
+<text class="lbl-fsm-id" x="762.0" y="191.5" text-anchor="middle">S28 · DI</text>
+<text class="lbl-fsm-rtl" x="750.0" y="214.0" text-anchor="middle">IE &lt;= 0</text>
+<text class="lbl-fsm-sig" x="750.0" y="229.0" text-anchor="middle">IE_clr=1 (CPI=8)</text>
+<text class="lbl-new-xs" x="948.0" y="136.0" text-anchor="middle">0111 / 010</text>
+<text class="lbl-addr-tag" x="868.0" y="191.5" text-anchor="start">0x1D</text>
+<text class="lbl-fsm-id" x="960.0" y="191.5" text-anchor="middle">S29 · ERET</text>
+<text class="lbl-fsm-rtl" x="948.0" y="214.0" text-anchor="middle">PC &lt;= EPC; IE &lt;= 1</text>
+<text class="lbl-fsm-sig" x="948.0" y="229.0" text-anchor="middle">EPC_out, PC_in, IE_set</text>
+<text class="lbl-new-xs" x="1132.0" y="136.0" text-anchor="middle">0111 / 011</text>
+<text class="lbl-addr-tag" x="1066.0" y="191.5" text-anchor="start">0x1E</text>
+<text class="lbl-fsm-id" x="1158.0" y="191.5" text-anchor="middle">S30 · SETIM</text>
+<text class="lbl-fsm-rtl" x="1146.0" y="214.0" text-anchor="middle">IM &lt;= RF[rs][3:0]</text>
+<text class="lbl-fsm-sig" x="1146.0" y="229.0" text-anchor="middle">RegSel=00, RF_out, IM_in</text>
+<text class="lbl-sub-xs" x="846.0" y="281.0" text-anchor="middle" data-zh="P=000, NEXT=0x00（计数法 P=011 P_RET）· 无条件回 S0，防 EI/ERET 后立即抢占活锁" data-en="P=000, NEXT=0x00 (Counter: P=011 P_RET) · Always -&gt; S0 (no livelock after EI/ERET)">P=000, NEXT=0x00（计数法 P=011 P_RET）· 无条件回 S0，防 EI/ERET 后立即抢占活锁</text>
+<text class="lbl-fsm-sig" x="364.0" y="136.0" text-anchor="middle">NOP (0000)</text>
+<text class="lbl-fsm-sig" x="170.0" y="312.0" text-anchor="end" data-zh="末拍转移" data-en="last cycle">末拍转移</text>
+<text class="lbl-new-xs" x="170.0" y="326.0" text-anchor="end">P=001 / 010</text>
+<text class="lbl-new-box" x="364.0" y="342.0" text-anchor="middle">INT_req == 1 ?</text>
+<text class="lbl-sub-xs" x="364.0" y="357.0" text-anchor="middle" data-zh="IE &amp; |(IRQ &amp; IM) · 0 拍" data-en="IE &amp; |(IRQ &amp; IM) · 0 cyc">IE &amp; |(IRQ &amp; IM) · 0 拍</text>
+<text class="lbl-zone" x="570.0" y="309.0" text-anchor="start" data-zh="硬件中断微程序 ZZZZ = 0x1F（仅 +2 拍 · 先锁存 Cause 再译码 INTA，零竞态毛刺）" data-en="HW Interrupt Microprogram ZZZZ = 0x1F (+2 cyc · Latch Cause then Ack INTA, zero race)">硬件中断微程序 ZZZZ = 0x1F（仅 +2 拍 · 先锁存 Cause 再译码 INTA，零竞态毛刺）</text>
+<text class="lbl-addr-tag" x="580.0" y="331.5" text-anchor="start">0x1F</text>
+<text class="lbl-fsm-id" x="732.0" y="331.5" text-anchor="middle" data-zh="S31 · INT_CTRL（① 控制拍）" data-en="S31 · INT_CTRL (Pt.1)">S31 · INT_CTRL（① 控制拍）</text>
+<text class="lbl-fsm-rtl" x="720.0" y="354.0" text-anchor="middle">EPC &lt;= PC; Cause &lt;= prio_id; IE &lt;= 0</text>
+<text class="lbl-fsm-sig" x="720.0" y="369.0" text-anchor="middle">PC_out, EPC_in, Cause_in, IE_clr · P=000</text>
+<text class="lbl-addr-tag" x="922.0" y="331.5" text-anchor="start">0x20</text>
+<text class="lbl-fsm-id" x="1074.0" y="331.5" text-anchor="middle" data-zh="S32 · INT_ENTRY（② 入口拍）" data-en="S32 · INT_ENTRY (Pt.2)">S32 · INT_ENTRY（② 入口拍）</text>
+<text class="lbl-fsm-rtl" x="1062.0" y="354.0" text-anchor="middle">PC &lt;= {10&#x27;h3FC, Cause, 4&#x27;b0}; INTA[Cause]=1</text>
+<text class="lbl-fsm-sig" x="1062.0" y="369.0" text-anchor="middle">VEC_out, PC_in, INTA_en · P=000 -&gt; 0x00</text>
+<text class="lbl-new-xs" x="516.0" y="336.5" text-anchor="middle" data-zh="是 (→ 0x1F)" data-en="Yes (-&gt; 0x1F)">是 (→ 0x1F)</text>
+<text class="lbl-new-xs" x="1258.0" y="336.5" text-anchor="middle" data-zh="取 ISR_i" data-en="Fetch ISR_i">取 ISR_i</text>
+<text class="lbl-sub-xs" x="810.0" y="411.0" text-anchor="middle" data-zh="否 (INT_req = 0) · 正常返回 S0 (0x00) 取下条指令（无中断时零额外周期开销）" data-en="No (INT_req = 0) · Return to S0 (0x00) for next fetch (zero extra cycle overhead)">否 (INT_req = 0) · 正常返回 S0 (0x00) 取下条指令（无中断时零额外周期开销）</text>
+<text class="lbl-pin-sm" x="1284.0" y="33.0" text-anchor="end">→ S0 (0x00)</text>
+<text class="lbl-mono-xs" x="669.0" y="462.5" text-anchor="middle" data-zh="FSM ↔ 微程序地址同构：每个状态 S_i ≡ 控存地址 μAR = i (0x00–0x20)   |   分支编码 P[2:0]：000 顺序/必跳 · 001 末拍测中断 · 010 BEQ判ZF+中断 · 100~111 查 4-Bank 映射 ROM" data-en="FSM &lt;-&gt; Microprogram Isomorphism: State S_i = CM Address uAR = i (0x00–0x20)   |   P[2:0]: 000 Seq/Jump · 001 P_INT · 010 P_BEQ · 100..111 4-Bank Dispatch ROM">FSM ↔ 微程序地址同构：每个状态 S_i ≡ 控存地址 μAR = i (0x00–0x20)   |   分支编码 P[2:0]：000 顺序/必跳 · 001 末拍测中断 · 010 BEQ判ZF+中断 · 100~111 查 4-Bank 映射 ROM</text>
+</svg></div>
+    <div class="fig-note"
+         data-zh="中断采样点（8 处）：S6[NOP]、S10 (ADD/SUB)、S12 (ADDI)、S17 (LW)、S21 (SW)、S23[ZF=0] (BEQ 未跳)、S25 (BEQ 跳)、S26 (J)；特权指令 S27–S30 与 S32 均无条件回 S0。"
+         data-en="8 interrupt check points: S6[NOP], S10, S12, S17, S21, S23[ZF=0], S25, S26. System states S27–S30 and S32 unconditionally return to S0.">中断采样点（8 处）：S6[NOP]、S10 (ADD/SUB)、S12 (ADDI)、S17 (LW)、S21 (SW)、S23[ZF=0] (BEQ 未跳)、S25 (BEQ 跳)、S26 (J)；特权指令 S27–S30 与 S32 均无条件回 S0。</div>
+  </section>
+
+  <section class="fig-card" data-card="hw">
+    <div class="fig-cap"
+         data-zh="图 19 · 硬连线控制器（Hardwired CU）内部抽象与数据通路闭环结构"
+         data-en="Fig. 19 · Hardwired Control Unit (Moore FSM) Internal Abstraction &amp; Closed-Loop Datapath">图 19 · 硬连线控制器（Hardwired CU）内部抽象与数据通路闭环结构</div>
+    <div class="svg-frame"><svg id="svg-cu-hardwired" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 470" width="1260" height="470">
+<style>
+  .canvas-bg { fill: #ffffff; }
+  .wire { stroke: #1a2433; stroke-width: 1.55; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new { stroke: #1c5ca8; stroke-width: 1.75; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new-ctrl { stroke: #1c5ca8; stroke-width: 1.25; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-ctrl { stroke: #4b5563; stroke-width: 1.2; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-clk { stroke: #4b5563; stroke-width: 1.05; fill: none; }
+  .wire-omit { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }
+  .tick { stroke: #1a2433; stroke-width: 1.3; }
+  .tick-mem { stroke: #1c5ca8; stroke-width: 1.4; }
+  .arrow { fill: #1a2433; }
+  .arrow-mem { fill: #1c5ca8; }
+  .arrow-ctrl { fill: #4b5563; }
+  .dot { fill: #1a2433; }
+  .dot-mem { fill: #1c5ca8; }
+  .dot-ctrl { fill: #4b5563; }
+  .zone-ctrl { fill: #f5f8fc; stroke: #b8cde3; stroke-width: 1.1; }
+  .zone-entry { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.1; }
+  .box-reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mem, .box-ctrl { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }
+  .box-new { fill: #e1ecf8; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .mem-isr { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.0; }
+  .mem-isr-hi { fill: #eef4fb; stroke: #1c5ca8; stroke-width: 1.15; }
+  .clk-tri { fill: none; stroke: #1a2433; stroke-width: 1.15; stroke-linejoin: miter; }
+  .fsm-box { fill: #ffffff; stroke: #1a2433; stroke-width: 1.45; }
+  .fsm-box-dash { fill: #f8fafc; stroke: #64748b; stroke-width: 1.45; stroke-dasharray: 6 3; }
+  .fsm-box-new { fill: #ffffff; stroke: #1c5ca8; stroke-width: 1.85; }
+  .fsm-hdr { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-sh { fill: #dde6f2; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-new { fill: #d7e6f7; stroke: #1c5ca8; stroke-width: 1.05; }
+  .fsm-dia { fill: #e6eff9; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .bar-op { fill: #1a2433; stroke: #1a2433; stroke-width: 0.6; }
+  .bar-p { fill: #1c5ca8; stroke: #1c5ca8; stroke-width: 0.6; }
+  .bar-nxt { fill: #8fb4dc; stroke: #1c5ca8; stroke-width: 0.6; }
+  text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif; }
+  .lbl-panel { font-size: 12.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-zone { font-size: 10.8px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-box { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+  .lbl-new-box { font-size: 12.0px; font-weight: 700; fill: #12437d; }
+  .lbl-new-box-sm { font-size: 10.6px; font-weight: 700; fill: #12437d; }
+  .lbl-mux { font-size: 10.8px; font-weight: 700; fill: #0f172a; }
+  .lbl-sub { font-size: 10.0px; fill: #334155; }
+  .lbl-sub-xs { font-size: 9.0px; fill: #475569; }
+  .lbl-new-xs { font-size: 9.1px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-pin-sm { font-size: 9.2px; font-weight: 600; fill: #1e293b; }
+  .lbl-pin-xs { font-size: 8.4px; font-weight: 600; fill: #334155; }
+  .lbl-bit { font-size: 9.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-bit-mem { font-size: 9.2px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-fsm-id { font-size: 10.3px; font-weight: 700; fill: #0f172a; }
+  .lbl-addr-tag { font-size: 8.6px; font-weight: 700; fill: #1c5ca8; font-family: "DejaVu Sans Mono", monospace; }
+  .lbl-fsm-rtl { font-size: 9.6px; font-weight: 600; fill: #0f172a; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-fsm-sig { font-size: 8.5px; fill: #475569; }
+  .lbl-mono-xs { font-size: 8.9px; fill: #1e293b; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-bar-w { font-size: 8.6px; font-weight: 700; fill: #ffffff; font-family: "DejaVu Sans Mono", monospace; }
+  /* Monochrome B/W Print Theme */
+  .bw .wire-new, .bw .tick-mem { stroke: #000000; }
+  .bw .wire-ctrl, .bw .wire-new-ctrl { stroke: #222222; stroke-dasharray: 4 2.5; }
+  .bw .arrow-mem, .bw .arrow-ctrl, .bw .dot-mem, .bw .dot-ctrl { fill: #000000; }
+  .bw .box-reg, .bw .box-mem, .bw .box-ctrl, .bw .box-mux, .bw .fsm-box { fill: #ffffff; stroke: #000000; }
+  .bw .box-new, .bw .fsm-dia, .bw .mem-isr-hi { fill: #efefef; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-box-new { fill: #ffffff; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-hdr, .bw .fsm-hdr-sh { fill: #f2f2f2; stroke: #000000; }
+  .bw .fsm-hdr-new { fill: #dcdcdc; stroke: #000000; }
+  .bw .zone-ctrl, .bw .zone-entry { fill: #fafafa; stroke: #777777; }
+  .bw .lbl-zone, .bw .lbl-new-box, .bw .lbl-new-box-sm, .bw .lbl-new-xs, .bw .lbl-bit-mem, .bw .lbl-addr-tag { fill: #000000; }
+  .bw .bar-op { fill: #111111; stroke: #000000; }
+  .bw .bar-p { fill: #666666; stroke: #000000; }
+  .bw .bar-nxt { fill: #cccccc; stroke: #000000; }
+</style>
+<rect class="canvas-bg" x="0" y="0" width="1260" height="470"/>
+<rect class="zone-ctrl" x="34.0" y="96.0" width="754.0" height="250.0"/>
+<rect class="zone-entry" x="886.0" y="96.0" width="326.0" height="250.0"/>
+<line class="wire-clk" x1="362.0" y1="270.0" x2="362.0" y2="279.0"/>
+<line class="wire-clk" x1="422.0" y1="270.0" x2="422.0" y2="279.0"/>
+<line class="wire" x1="260.0" y1="222.0" x2="322.0" y2="222.0"/>
+<polygon class="arrow" points="326.0,222.0 319.8,224.6 319.8,219.4"/>
+<line class="tick" x1="288.0" y1="227.0" x2="296.0" y2="217.0"/>
+<line class="wire" x1="460.0" y1="222.0" x2="528.0" y2="222.0"/>
+<polygon class="arrow" points="532.0,222.0 525.8,224.6 525.8,219.4"/>
+<line class="tick" x1="491.0" y1="227.0" x2="499.0" y2="217.0"/>
+<line class="wire-new" x1="1188.0" y1="202.0" x2="1244.0" y2="202.0"/>
+<polygon class="arrow-mem" points="1248.0,202.0 1241.8,204.6 1241.8,199.4"/>
+<line class="tick-mem" x1="1214.0" y1="207.0" x2="1222.0" y2="197.0"/>
+<line class="wire-new" x1="1248.0" y1="289.0" x2="1192.0" y2="289.0"/>
+<polygon class="arrow-mem" points="1188.0,289.0 1194.2,286.4 1194.2,291.6"/>
+<line class="tick-mem" x1="1214.0" y1="294.0" x2="1222.0" y2="284.0"/>
+<line class="wire" x1="764.0" y1="162.0" x2="906.0" y2="162.0"/>
+<polygon class="arrow" points="910.0,162.0 903.8,164.6 903.8,159.4"/>
+<line class="tick" x1="832.0" y1="167.0" x2="840.0" y2="157.0"/>
+<line class="wire-new" x1="764.0" y1="204.0" x2="906.0" y2="204.0"/>
+<polygon class="arrow-mem" points="910.0,204.0 903.8,206.6 903.8,201.4"/>
+<line class="tick-mem" x1="832.0" y1="209.0" x2="840.0" y2="199.0"/>
+<line class="wire-new" x1="764.0" y1="286.0" x2="906.0" y2="286.0"/>
+<polygon class="arrow-mem" points="910.0,286.0 903.8,288.6 903.8,283.4"/>
+<line class="tick-mem" x1="832.0" y1="291.0" x2="840.0" y2="281.0"/>
+<circle class="dot" cx="510.0" cy="222.0" r="2.7"/>
+<polyline class="wire" points="510.0,222.0 510.0,78.0 228.0,78.0 228.0,142.4"/>
+<polygon class="arrow" points="228.0,146.0 225.7,140.4 230.3,140.4"/>
+<polyline class="wire-ctrl" points="1088.0,130.0 1088.0,60.0 184.0,60.0 184.0,142.5"/>
+<polygon class="arrow-ctrl" points="184.0,146.0 181.8,140.6 186.2,140.6"/>
+<polyline class="wire" points="1126.0,130.0 1126.0,42.0 140.0,42.0 140.0,142.5"/>
+<polygon class="arrow" points="140.0,146.0 137.8,140.6 142.2,140.6"/>
+<line class="tick" x1="832.0" y1="47.0" x2="840.0" y2="37.0"/>
+<polyline class="wire" points="1164.0,130.0 1164.0,22.0 96.0,22.0 96.0,142.5"/>
+<polygon class="arrow" points="96.0,146.0 93.8,140.6 98.2,140.6"/>
+<line class="tick" x1="832.0" y1="27.0" x2="840.0" y2="17.0"/>
+<polyline class="wire-new" points="1049.0,328.0 1049.0,376.0 161.0,376.0 161.0,301.8"/>
+<polygon class="arrow-mem" points="161.0,298.0 163.4,303.8 158.6,303.8"/>
+<line class="wire-omit" x1="415.0" y1="410.0" x2="415.0" y2="446.0"/>
+<line class="wire-omit" x1="831.0" y1="410.0" x2="831.0" y2="446.0"/>
+<rect class="box-ctrl" x="62.0" y="146.0" width="198.0" height="152.0"/>
+<rect class="mem-isr" x="76.0" y="208.0" width="170.0" height="74.0"/>
+<rect class="box-reg" x="326.0" y="174.0" width="134.0" height="96.0"/>
+<polyline class="clk-tri" points="357.0,270.0 362.0,263.5 367.0,270.0"/>
+<rect class="box-ctrl" x="532.0" y="132.0" width="232.0" height="180.0"/>
+<rect class="mem-isr" x="544.0" y="186.0" width="208.0" height="114.0"/>
+<rect class="box-reg" x="910.0" y="130.0" width="278.0" height="102.0"/>
+<rect class="box-new" x="910.0" y="250.0" width="278.0" height="78.0"/>
+<rect class="fsm-box" x="34.0" y="404.0" width="1178.0" height="48.0"/>
+<text class="lbl-zone" x="776.0" y="114.0" text-anchor="end" data-zh="硬连线控制单元 CU（Moore FSM · 33 态）" data-en="Hardwired CU (Moore FSM · 33 States)">硬连线控制单元 CU（Moore FSM · 33 态）</text>
+<text class="lbl-zone" x="898.0" y="114.0" text-anchor="start" data-zh="受控硬件抽象（Step 7 + 中断）" data-en="Controlled HW (Step 7 + IRQ)">受控硬件抽象（Step 7 + 中断）</text>
+<text class="lbl-box" x="161.0" y="172.0" text-anchor="middle" data-zh="次态组合逻辑" data-en="Next-State Logic">次态组合逻辑</text>
+<text class="lbl-sub" x="161.0" y="190.0" text-anchor="middle" data-zh="NSL (门阵列 / PLA)" data-en="NSL (Gates / PLA)">NSL (门阵列 / PLA)</text>
+<text class="lbl-mono-xs" x="161.0" y="226.0" text-anchor="middle">S_next = δ(S, op, funct,</text>
+<text class="lbl-mono-xs" x="161.0" y="241.0" text-anchor="middle">           ZF, INT_req)</text>
+<text class="lbl-sub-xs" x="161.0" y="260.0" text-anchor="middle" data-zh="5 处译码/条件分支" data-en="5 decode/cond branches">5 处译码/条件分支</text>
+<text class="lbl-sub-xs" x="161.0" y="273.0" text-anchor="middle" data-zh="8 处末拍中断采样" data-en="8 boundary INT checks">8 处末拍中断采样</text>
+<text class="lbl-box" x="393.0" y="200.0" text-anchor="middle" data-zh="现态寄存器" data-en="State Register">现态寄存器</text>
+<text class="lbl-sub" x="393.0" y="219.0" text-anchor="middle">S[5:0] · 6b D-FF</text>
+<text class="lbl-mono-xs" x="393.0" y="238.0" text-anchor="middle">0..32 (S0–S32)</text>
+<text class="lbl-new-xs" x="393.0" y="254.0" text-anchor="middle" data-zh="≈ 微程序 μAR" data-en="≈ Microprog uAR">≈ 微程序 μAR</text>
+<text class="lbl-pin-sm" x="362.0" y="289.0" text-anchor="middle">clk</text>
+<text class="lbl-pin-sm" x="422.0" y="289.0" text-anchor="middle">rst(→S0)</text>
+<text class="lbl-box" x="648.0" y="156.0" text-anchor="middle" data-zh="输出组合逻辑 (Moore)" data-en="Output Logic (Moore)">输出组合逻辑 (Moore)</text>
+<text class="lbl-sub" x="648.0" y="173.0" text-anchor="middle" data-zh="OL (6→33 译码 + OR 阵)" data-en="OL (6:33 Dec + OR Array)">OL (6→33 译码 + OR 阵)</text>
+<text class="lbl-new-xs" x="648.0" y="202.0" text-anchor="middle" data-zh="Ctrl[34:0] = λ(S)  （仅依赖现态）" data-en="Ctrl[34:0] = λ(S)  (state-only)">Ctrl[34:0] = λ(S)  （仅依赖现态）</text>
+<text class="lbl-mono-xs" x="648.0" y="216.5" text-anchor="middle">PC_out = S0+S3+S23+S31</text>
+<text class="lbl-mono-xs" x="648.0" y="231.0" text-anchor="middle">MAR_in = S0+S3+S13+S15+S20</text>
+<text class="lbl-mono-xs" x="648.0" y="245.5" text-anchor="middle">MEM_rd = S1+S4+S14+S16</text>
+<text class="lbl-new-xs" x="648.0" y="260.0" text-anchor="middle">IE_clr = S28+S31  ·  IM_in = S30</text>
+<text class="lbl-new-xs" x="648.0" y="274.5" text-anchor="middle">VEC_out = S32  ·  INTA_en = S32</text>
+<text class="lbl-sub-xs" x="648.0" y="289.0" text-anchor="middle" data-zh="（完整 34 根表达式见表 5e）" data-en="(All 34 equations in Table 5e)">（完整 34 根表达式见表 5e）</text>
+<text class="lbl-bit" x="292.0" y="214.5" text-anchor="middle">6</text>
+<text class="lbl-sub-xs" x="292.0" y="235.5" text-anchor="middle">S_next</text>
+<text class="lbl-bit" x="495.0" y="214.5" text-anchor="middle">6</text>
+<text class="lbl-sub-xs" x="495.0" y="235.5" text-anchor="middle">S[5:0]</text>
+<text class="lbl-box" x="1049.0" y="154.0" text-anchor="middle" data-zh="单总线数据通路 + ② 中断入口" data-en="Single-Bus Datapath + Pt.2 Entry">单总线数据通路 + ② 中断入口</text>
+<text class="lbl-mono-xs" x="1049.0" y="174.0" text-anchor="middle">PC · MAR · MDR · MEM · IR · RF</text>
+<text class="lbl-mono-xs" x="1049.0" y="189.0" text-anchor="middle">Y · ALU · Z · ZF · SignExt · &lt;&lt;1</text>
+<text class="lbl-new-xs" x="1049.0" y="207.0" text-anchor="middle">EPC · Cause[1:0] · VEC · 2→4 INTA</text>
+<text class="lbl-sub-xs" x="1049.0" y="222.0" text-anchor="middle" data-zh="（详见图 10g &amp; 图 16）" data-en="(See Figs. 10g &amp; 16)">（详见图 10g &amp; 图 16）</text>
+<text class="lbl-new-box" x="1049.0" y="273.0" text-anchor="middle" data-zh="① 中断控制子系统" data-en="Pt.1 Interrupt Control">① 中断控制子系统</text>
+<text class="lbl-sub" x="1049.0" y="292.0" text-anchor="middle" data-zh="IM[3:0] · &amp;×4 · 4→2 优先级编码器" data-en="IM[3:0] · &amp;×4 · 4:2 Priority Enc.">IM[3:0] · &amp;×4 · 4→2 优先级编码器</text>
+<text class="lbl-sub-xs" x="1049.0" y="309.0" text-anchor="middle" data-zh="IE (Status[0]) · 全局 &amp; 门" data-en="IE (Status[0]) · Global &amp; Gate">IE (Status[0]) · 全局 &amp; 门</text>
+<text class="lbl-bit-mem" x="1218.0" y="194.5" text-anchor="middle">4</text>
+<text class="lbl-new-xs" x="1248.0" y="186.0" text-anchor="end">INTA[3:0]</text>
+<text class="lbl-bit-mem" x="1218.0" y="281.5" text-anchor="middle">4</text>
+<text class="lbl-new-xs" x="1248.0" y="273.0" text-anchor="end">IRQ[3:0]</text>
+<text class="lbl-bit" x="836.0" y="154.5" text-anchor="middle">27</text>
+<text class="lbl-sub-xs" x="836.0" y="176.0" text-anchor="middle" data-zh="常规控制 (26 根)" data-en="Base Ctrl (26)">常规控制 (26 根)</text>
+<text class="lbl-bit-mem" x="836.0" y="196.5" text-anchor="middle">5</text>
+<text class="lbl-new-xs" x="836.0" y="218.0" text-anchor="middle">EPC/VEC/Cause/INTA</text>
+<text class="lbl-bit-mem" x="836.0" y="278.5" text-anchor="middle">3</text>
+<text class="lbl-new-xs" x="836.0" y="300.0" text-anchor="middle">IE_set/clr, IM_in</text>
+<text class="lbl-sub-xs" x="368.0" y="72.5" text-anchor="middle" data-zh="现态回授 S[5:0] (6b)" data-en="State Feedback S[5:0] (6b)">现态回授 S[5:0] (6b)</text>
+<text class="lbl-sub-xs" x="680.0" y="55.0" text-anchor="middle" data-zh="ZF (1b · BEQ 条件)" data-en="ZF (1b · BEQ cond)">ZF (1b · BEQ 条件)</text>
+<text class="lbl-bit" x="836.0" y="34.5" text-anchor="middle">3</text>
+<text class="lbl-sub-xs" x="680.0" y="36.5" text-anchor="middle">IR.funct[2:0]</text>
+<text class="lbl-bit" x="836.0" y="14.5" text-anchor="middle">4</text>
+<text class="lbl-sub-xs" x="680.0" y="16.5" text-anchor="middle">IR.op[15:12]</text>
+<text class="lbl-pin-sm" x="96.0" y="157.0" text-anchor="middle">op</text>
+<text class="lbl-pin-sm" x="140.0" y="157.0" text-anchor="middle">fn</text>
+<text class="lbl-pin-sm" x="184.0" y="157.0" text-anchor="middle">ZF</text>
+<text class="lbl-pin-sm" x="228.0" y="157.0" text-anchor="middle">S</text>
+<text class="lbl-new-xs" x="605.0" y="370.0" text-anchor="middle" data-zh="INT_req = IE &amp; |(IRQ &amp; IM)  (1b · 仅在 8 个常规指令末态采样)" data-en="INT_req = IE &amp; |(IRQ &amp; IM)  (1b · sampled at 8 regular terminal states)">INT_req = IE &amp; |(IRQ &amp; IM)  (1b · 仅在 8 个常规指令末态采样)</text>
+<text class="lbl-new-xs" x="161.0" y="293.0" text-anchor="middle">INT_req</text>
+<text class="lbl-fsm-id" x="206.0" y="423.0" text-anchor="middle" data-zh="硬连线 NSL（门阵列）" data-en="Hardwired NSL (Gates)">硬连线 NSL（门阵列）</text>
+<text class="lbl-new-xs" x="206.0" y="440.5" text-anchor="middle" data-zh="↔ 微程序：地址转移逻辑 + Dispatch ROM + MUX" data-en="&lt;-&gt; Microprog: Branch Logic + Dispatch ROM + MUX">↔ 微程序：地址转移逻辑 + Dispatch ROM + MUX</text>
+<text class="lbl-fsm-id" x="623.0" y="423.0" text-anchor="middle" data-zh="硬连线 State Reg (6b)" data-en="Hardwired State Reg (6b)">硬连线 State Reg (6b)</text>
+<text class="lbl-new-xs" x="623.0" y="440.5" text-anchor="middle" data-zh="↔ 微程序：μAR 微地址寄存器 (6b)" data-en="&lt;-&gt; Microprog: uAR Micro-Address Reg (6b)">↔ 微程序：μAR 微地址寄存器 (6b)</text>
+<text class="lbl-fsm-id" x="1040.0" y="423.0" text-anchor="middle" data-zh="硬连线 OL（译码 + OR）" data-en="Hardwired OL (Dec + OR)">硬连线 OL（译码 + OR）</text>
+<text class="lbl-new-xs" x="1040.0" y="440.5" text-anchor="middle" data-zh="↔ 微程序：控制存储器 CM / CS (ROM)" data-en="&lt;-&gt; Microprog: Control Memory CM / CS (ROM)">↔ 微程序：控制存储器 CM / CS (ROM)</text>
+</svg></div>
+    <div class="fig-note"
+         data-zh="硬连线设计本质：将图 18 合并 FSM 机械综合为三块——NSL（次态门阵列）、6b State Reg（现态 D-FF）、OL（纯 Moore 输出译码+OR 阵，35 bit 表达式见表 5e）。"
+         data-en="Hardwired synthesis: Fig. 18 compiles directly to NSL (combinational gates), 6b State Reg (D-FFs), and OL (pure Moore decoder + OR array; all 35 SOPs in Table 5e).">硬连线设计本质：将图 18 合并 FSM 机械综合为三块——NSL（次态门阵列）、6b State Reg（现态 D-FF）、OL（纯 Moore 输出译码+OR 阵，35 bit 表达式见表 5e）。</div>
+  </section>
+
+  <section class="fig-card" data-card="mp">
+    <div class="fig-cap"
+         data-zh="图 20 · 微程序控制器硬件实现并列对照：断定法（显式 NEXT）vs 计数法（隐式 μAR + 1）"
+         data-en="Fig. 20 · Microprogrammed Control Unit: Explicit Next-Address vs Counter-Based Sequencer">图 20 · 微程序控制器硬件实现并列对照：断定法（显式 NEXT）vs 计数法（隐式 μAR + 1）</div>
+    <div class="svg-frame"><svg id="svg-cu-microprog-seq" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 672" width="1320" height="672">
+<style>
+  .canvas-bg { fill: #ffffff; }
+  .wire { stroke: #1a2433; stroke-width: 1.55; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new { stroke: #1c5ca8; stroke-width: 1.75; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new-ctrl { stroke: #1c5ca8; stroke-width: 1.25; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-ctrl { stroke: #4b5563; stroke-width: 1.2; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-clk { stroke: #4b5563; stroke-width: 1.05; fill: none; }
+  .wire-omit { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }
+  .tick { stroke: #1a2433; stroke-width: 1.3; }
+  .tick-mem { stroke: #1c5ca8; stroke-width: 1.4; }
+  .arrow { fill: #1a2433; }
+  .arrow-mem { fill: #1c5ca8; }
+  .arrow-ctrl { fill: #4b5563; }
+  .dot { fill: #1a2433; }
+  .dot-mem { fill: #1c5ca8; }
+  .dot-ctrl { fill: #4b5563; }
+  .zone-ctrl { fill: #f5f8fc; stroke: #b8cde3; stroke-width: 1.1; }
+  .zone-entry { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.1; }
+  .box-reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mem, .box-ctrl { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }
+  .box-new { fill: #e1ecf8; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .mem-isr { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.0; }
+  .mem-isr-hi { fill: #eef4fb; stroke: #1c5ca8; stroke-width: 1.15; }
+  .clk-tri { fill: none; stroke: #1a2433; stroke-width: 1.15; stroke-linejoin: miter; }
+  .fsm-box { fill: #ffffff; stroke: #1a2433; stroke-width: 1.45; }
+  .fsm-box-dash { fill: #f8fafc; stroke: #64748b; stroke-width: 1.45; stroke-dasharray: 6 3; }
+  .fsm-box-new { fill: #ffffff; stroke: #1c5ca8; stroke-width: 1.85; }
+  .fsm-hdr { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-sh { fill: #dde6f2; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-new { fill: #d7e6f7; stroke: #1c5ca8; stroke-width: 1.05; }
+  .fsm-dia { fill: #e6eff9; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .bar-op { fill: #1a2433; stroke: #1a2433; stroke-width: 0.6; }
+  .bar-p { fill: #1c5ca8; stroke: #1c5ca8; stroke-width: 0.6; }
+  .bar-nxt { fill: #8fb4dc; stroke: #1c5ca8; stroke-width: 0.6; }
+  text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif; }
+  .lbl-panel { font-size: 12.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-zone { font-size: 10.8px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-box { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+  .lbl-new-box { font-size: 12.0px; font-weight: 700; fill: #12437d; }
+  .lbl-new-box-sm { font-size: 10.6px; font-weight: 700; fill: #12437d; }
+  .lbl-mux { font-size: 10.8px; font-weight: 700; fill: #0f172a; }
+  .lbl-sub { font-size: 10.0px; fill: #334155; }
+  .lbl-sub-xs { font-size: 9.0px; fill: #475569; }
+  .lbl-new-xs { font-size: 9.1px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-pin-sm { font-size: 9.2px; font-weight: 600; fill: #1e293b; }
+  .lbl-pin-xs { font-size: 8.4px; font-weight: 600; fill: #334155; }
+  .lbl-bit { font-size: 9.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-bit-mem { font-size: 9.2px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-fsm-id { font-size: 10.3px; font-weight: 700; fill: #0f172a; }
+  .lbl-addr-tag { font-size: 8.6px; font-weight: 700; fill: #1c5ca8; font-family: "DejaVu Sans Mono", monospace; }
+  .lbl-fsm-rtl { font-size: 9.6px; font-weight: 600; fill: #0f172a; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-fsm-sig { font-size: 8.5px; fill: #475569; }
+  .lbl-mono-xs { font-size: 8.9px; fill: #1e293b; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-bar-w { font-size: 8.6px; font-weight: 700; fill: #ffffff; font-family: "DejaVu Sans Mono", monospace; }
+  /* Monochrome B/W Print Theme */
+  .bw .wire-new, .bw .tick-mem { stroke: #000000; }
+  .bw .wire-ctrl, .bw .wire-new-ctrl { stroke: #222222; stroke-dasharray: 4 2.5; }
+  .bw .arrow-mem, .bw .arrow-ctrl, .bw .dot-mem, .bw .dot-ctrl { fill: #000000; }
+  .bw .box-reg, .bw .box-mem, .bw .box-ctrl, .bw .box-mux, .bw .fsm-box { fill: #ffffff; stroke: #000000; }
+  .bw .box-new, .bw .fsm-dia, .bw .mem-isr-hi { fill: #efefef; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-box-new { fill: #ffffff; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-hdr, .bw .fsm-hdr-sh { fill: #f2f2f2; stroke: #000000; }
+  .bw .fsm-hdr-new { fill: #dcdcdc; stroke: #000000; }
+  .bw .zone-ctrl, .bw .zone-entry { fill: #fafafa; stroke: #777777; }
+  .bw .lbl-zone, .bw .lbl-new-box, .bw .lbl-new-box-sm, .bw .lbl-new-xs, .bw .lbl-bit-mem, .bw .lbl-addr-tag { fill: #000000; }
+  .bw .bar-op { fill: #111111; stroke: #000000; }
+  .bw .bar-p { fill: #666666; stroke: #000000; }
+  .bw .bar-nxt { fill: #cccccc; stroke: #000000; }
+</style>
+<rect class="canvas-bg" x="0" y="0" width="1320" height="672"/>
+<rect class="zone-entry" x="22.0" y="12.0" width="1276.0" height="310.0"/>
+<rect class="zone-ctrl" x="22.0" y="336.0" width="1276.0" height="322.0"/>
+<line class="wire" x1="142.0" y1="142.0" x2="176.8" y2="142.0"/>
+<polygon class="arrow" points="180.0,142.0 175.0,144.1 175.0,139.9"/>
+<line class="wire-new" x1="142.0" y1="170.0" x2="176.8" y2="170.0"/>
+<polygon class="arrow-mem" points="180.0,170.0 175.0,172.1 175.0,167.9"/>
+<line class="wire-clk" x1="316.0" y1="166.0" x2="316.0" y2="173.0"/>
+<line class="wire-clk" x1="368.0" y1="166.0" x2="368.0" y2="173.0"/>
+<line class="wire" x1="238.0" y1="128.0" x2="282.0" y2="128.0"/>
+<polygon class="arrow" points="286.0,128.0 279.8,130.6 279.8,125.4"/>
+<line class="tick" x1="256.0" y1="133.0" x2="264.0" y2="123.0"/>
+<line class="wire" x1="400.0" y1="128.0" x2="464.0" y2="128.0"/>
+<polygon class="arrow" points="468.0,128.0 461.8,130.6 461.8,125.4"/>
+<line class="tick" x1="428.0" y1="133.0" x2="436.0" y2="123.0"/>
+<line class="wire" x1="892.0" y1="80.0" x2="1268.0" y2="80.0"/>
+<polygon class="arrow" points="1272.0,80.0 1265.8,82.6 1265.8,77.4"/>
+<line class="tick" x1="1024.0" y1="85.0" x2="1032.0" y2="75.0"/>
+<line class="wire-ctrl" x1="492.0" y1="238.0" x2="451.0" y2="238.0"/>
+<polygon class="arrow-ctrl" points="448.0,238.0 452.6,236.1 452.6,239.9"/>
+<line class="wire-ctrl" x1="492.0" y1="252.0" x2="451.0" y2="252.0"/>
+<polygon class="arrow-ctrl" points="448.0,252.0 452.6,250.1 452.6,253.9"/>
+<line class="wire-new-ctrl" x1="492.0" y1="266.0" x2="451.0" y2="266.0"/>
+<polygon class="arrow-mem" points="448.0,266.0 452.6,264.1 452.6,267.9"/>
+<line class="wire" x1="850.0" y1="243.0" x2="763.2" y2="243.0"/>
+<polygon class="arrow" points="760.0,243.0 765.0,241.0 765.0,245.0"/>
+<line class="tick" x1="802.0" y1="248.0" x2="810.0" y2="238.0"/>
+<line class="wire" x1="850.0" y1="264.0" x2="763.2" y2="264.0"/>
+<polygon class="arrow" points="760.0,264.0 765.0,262.0 765.0,266.0"/>
+<line class="tick" x1="802.0" y1="269.0" x2="810.0" y2="259.0"/>
+<polyline class="wire-ctrl" points="892.0,175.0 924.0,175.0 924.0,210.0 359.0,210.0 359.0,220.6"/>
+<polygon class="arrow-ctrl" points="359.0,224.0 356.9,218.8 361.1,218.8"/>
+<circle class="dot-ctrl" cx="650.0" cy="210.0" r="2.4"/>
+<line class="wire-ctrl" x1="650.0" y1="210.0" x2="650.0" y2="220.8"/>
+<polygon class="arrow-ctrl" points="650.0,224.0 648.0,219.0 652.0,219.0"/>
+<polyline class="wire-ctrl" points="270.0,251.0 209.0,251.0 209.0,184.4"/>
+<polygon class="arrow-ctrl" points="209.0,181.0 211.1,186.2 206.9,186.2"/>
+<polyline class="wire" points="650.0,278.0 650.0,291.0 66.0,291.0 66.0,114.0 176.4,114.0"/>
+<polygon class="arrow" points="180.0,114.0 174.5,116.2 174.5,111.8"/>
+<line class="tick" x1="296.0" y1="296.0" x2="304.0" y2="286.0"/>
+<polyline class="wire-new" points="892.0,129.0 964.0,129.0 964.0,309.0 40.0,309.0 40.0,86.0 176.4,86.0"/>
+<polygon class="arrow-mem" points="180.0,86.0 174.5,88.2 174.5,83.8"/>
+<line class="tick-mem" x1="924.0" y1="134.0" x2="932.0" y2="124.0"/>
+<line class="wire" x1="142.0" y1="502.0" x2="176.8" y2="502.0"/>
+<polygon class="arrow" points="180.0,502.0 175.0,504.1 175.0,499.9"/>
+<line class="wire-new" x1="142.0" y1="530.0" x2="176.8" y2="530.0"/>
+<polygon class="arrow-mem" points="180.0,530.0 175.0,532.1 175.0,527.9"/>
+<line class="wire-clk" x1="316.0" y1="526.0" x2="316.0" y2="533.0"/>
+<line class="wire-clk" x1="368.0" y1="526.0" x2="368.0" y2="533.0"/>
+<line class="wire" x1="238.0" y1="488.0" x2="282.0" y2="488.0"/>
+<polygon class="arrow" points="286.0,488.0 279.8,490.6 279.8,485.4"/>
+<line class="tick" x1="256.0" y1="493.0" x2="264.0" y2="483.0"/>
+<line class="wire" x1="400.0" y1="488.0" x2="464.0" y2="488.0"/>
+<polygon class="arrow" points="468.0,488.0 461.8,490.6 461.8,485.4"/>
+<circle class="dot-mem" cx="432.0" cy="488.0" r="2.6"/>
+<polyline class="wire-new" points="432.0,488.0 432.0,392.0 381.4,392.0"/>
+<polygon class="arrow-mem" points="378.0,392.0 383.2,389.9 383.2,394.1"/>
+<polyline class="wire-new" points="304.0,392.0 40.0,392.0 40.0,446.0 176.4,446.0"/>
+<polygon class="arrow-mem" points="180.0,446.0 174.5,448.2 174.5,443.8"/>
+<line class="tick-mem" x1="158.0" y1="397.0" x2="166.0" y2="387.0"/>
+<line class="wire" x1="892.0" y1="453.0" x2="1268.0" y2="453.0"/>
+<polygon class="arrow" points="1272.0,453.0 1265.8,455.6 1265.8,450.4"/>
+<line class="tick" x1="1024.0" y1="458.0" x2="1032.0" y2="448.0"/>
+<line class="wire-ctrl" x1="492.0" y1="590.0" x2="451.0" y2="590.0"/>
+<polygon class="arrow-ctrl" points="448.0,590.0 452.6,588.1 452.6,591.9"/>
+<line class="wire-ctrl" x1="492.0" y1="604.0" x2="451.0" y2="604.0"/>
+<polygon class="arrow-ctrl" points="448.0,604.0 452.6,602.1 452.6,605.9"/>
+<line class="wire-new-ctrl" x1="492.0" y1="618.0" x2="451.0" y2="618.0"/>
+<polygon class="arrow-mem" points="448.0,618.0 452.6,616.1 452.6,619.9"/>
+<line class="wire" x1="850.0" y1="595.0" x2="763.2" y2="595.0"/>
+<polygon class="arrow" points="760.0,595.0 765.0,593.0 765.0,597.0"/>
+<line class="tick" x1="802.0" y1="600.0" x2="810.0" y2="590.0"/>
+<line class="wire" x1="850.0" y1="616.0" x2="763.2" y2="616.0"/>
+<polygon class="arrow" points="760.0,616.0 765.0,614.0 765.0,618.0"/>
+<line class="tick" x1="802.0" y1="621.0" x2="810.0" y2="611.0"/>
+<polyline class="wire-new-ctrl" points="892.0,517.0 924.0,517.0 924.0,562.0 359.0,562.0 359.0,572.6"/>
+<polygon class="arrow-mem" points="359.0,576.0 356.9,570.8 361.1,570.8"/>
+<circle class="dot-mem" cx="650.0" cy="562.0" r="2.4"/>
+<line class="wire-new-ctrl" x1="650.0" y1="562.0" x2="650.0" y2="572.8"/>
+<polygon class="arrow-mem" points="650.0,576.0 648.0,571.0 652.0,571.0"/>
+<polyline class="wire-ctrl" points="270.0,603.0 209.0,603.0 209.0,544.4"/>
+<polygon class="arrow-ctrl" points="209.0,541.0 211.1,546.2 206.9,546.2"/>
+<polyline class="wire" points="650.0,630.0 650.0,644.0 66.0,644.0 66.0,474.0 176.4,474.0"/>
+<polygon class="arrow" points="180.0,474.0 174.5,476.2 174.5,471.8"/>
+<line class="tick" x1="296.0" y1="649.0" x2="304.0" y2="639.0"/>
+<polygon class="box-mux" points="180.0,68.0 238.0,82.0 238.0,174.0 180.0,188.0"/>
+<rect class="box-reg" x="286.0" y="90.0" width="114.0" height="76.0"/>
+<polyline class="clk-tri" points="311.0,166.0 316.0,159.5 321.0,166.0"/>
+<rect class="box-mem" x="468.0" y="54.0" width="424.0" height="144.0"/>
+<rect class="box-reg" x="726.0" y="54.0" width="166.0" height="52.0"/>
+<rect class="box-new" x="726.0" y="106.0" width="166.0" height="46.0"/>
+<rect class="fsm-hdr-sh" x="726.0" y="152.0" width="166.0" height="46.0"/>
+<rect class="box-ctrl" x="270.0" y="224.0" width="178.0" height="54.0"/>
+<rect class="box-mem" x="540.0" y="224.0" width="220.0" height="54.0"/>
+<rect class="mem-isr" x="1012.0" y="146.0" width="262.0" height="128.0"/>
+<polygon class="box-mux" points="180.0,428.0 238.0,442.0 238.0,534.0 180.0,548.0"/>
+<rect class="box-reg" x="286.0" y="450.0" width="114.0" height="76.0"/>
+<polyline class="clk-tri" points="311.0,526.0 316.0,519.5 321.0,526.0"/>
+<polygon class="box-new" points="378.0,370.0 304.0,378.0 304.0,406.0 378.0,414.0 378.0,399.0 368.0,392.0 378.0,385.0"/>
+<rect class="box-mem" x="468.0" y="420.0" width="424.0" height="128.0"/>
+<rect class="box-reg" x="726.0" y="420.0" width="166.0" height="66.0"/>
+<rect class="box-new" x="726.0" y="486.0" width="166.0" height="62.0"/>
+<rect class="box-new" x="270.0" y="576.0" width="178.0" height="54.0"/>
+<rect class="box-mem" x="540.0" y="576.0" width="220.0" height="54.0"/>
+<rect class="mem-isr-hi" x="1012.0" y="498.0" width="262.0" height="128.0"/>
+<text class="lbl-panel" x="36.0" y="31.0" text-anchor="start" data-zh="(a) 断定法微程序控制器（显式下址 NEXT[5:0] · 控存 33 × 44 b 直接控制 · 无 μIR 单拍等价 Moore FSM）" data-en="(a) Explicit Next-Address Microprogrammed CU (CM: 33 × 44 b Direct · No uIR, 1:1 Moore Equivalent)">(a) 断定法微程序控制器（显式下址 NEXT[5:0] · 控存 33 × 44 b 直接控制 · 无 μIR 单拍等价 Moore FSM）</text>
+<text class="lbl-mux" x="216.5" y="126.0" text-anchor="middle">MUX</text>
+<text class="lbl-pin-xs" x="216.5" y="139.0" text-anchor="middle">4:1 6b</text>
+<text class="lbl-pin-xs" x="185.5" y="89.0" text-anchor="start">00</text>
+<text class="lbl-pin-xs" x="185.5" y="117.0" text-anchor="start">01</text>
+<text class="lbl-pin-xs" x="185.5" y="145.0" text-anchor="start">10</text>
+<text class="lbl-pin-xs" x="185.5" y="173.0" text-anchor="start">11</text>
+<text class="lbl-mono-xs" x="138.0" y="145.0" text-anchor="end">0x00 (S0)</text>
+<text class="lbl-new-xs" x="138.0" y="173.0" text-anchor="end">0x1F (S31)</text>
+<text class="lbl-box" x="343.0" y="114.0" text-anchor="middle" data-zh="μAR (6b)" data-en="uAR (6b)">μAR (6b)</text>
+<text class="lbl-sub" x="343.0" y="131.0" text-anchor="middle" data-zh="微地址寄存器" data-en="Micro-Addr Reg">微地址寄存器</text>
+<text class="lbl-mono-xs" x="343.0" y="148.0" text-anchor="middle">0x00 – 0x20</text>
+<text class="lbl-pin-sm" x="316.0" y="183.0" text-anchor="middle">clk</text>
+<text class="lbl-pin-sm" x="368.0" y="183.0" text-anchor="middle">rst(→0)</text>
+<text class="lbl-bit" x="260.0" y="120.5" text-anchor="middle">6</text>
+<text class="lbl-box" x="596.0" y="90.0" text-anchor="middle" data-zh="控制存储器 CM / CS" data-en="Control Memory (CM / CS)">控制存储器 CM / CS</text>
+<text class="lbl-sub" x="596.0" y="111.0" text-anchor="middle">ROM · 33 × 44 bit</text>
+<text class="lbl-sub-xs" x="596.0" y="130.0" text-anchor="middle" data-zh="（6b 地址 → 64×44 物理槽）" data-en="(6b addr -&gt; 64×44 ROM)">（6b 地址 → 64×44 物理槽）</text>
+<text class="lbl-new-xs" x="596.0" y="154.0" text-anchor="middle" data-zh="组合读出（无 μIR 锁存）" data-en="Combinational read (no uIR)">组合读出（无 μIR 锁存）</text>
+<text class="lbl-mono-xs" x="596.0" y="171.0" text-anchor="middle" data-zh="0x00–0x06 取指/译码" data-en="0x00–0x06 Fetch/ID">0x00–0x06 取指/译码</text>
+<text class="lbl-mono-xs" x="596.0" y="185.0" text-anchor="middle" data-zh="0x07–0x1E 指令 · 0x1F–0x20 中断" data-en="0x07–0x1E Exec · 0x1F–0x20 INT">0x07–0x1E 指令 · 0x1F–0x20 中断</text>
+<text class="lbl-fsm-id" x="809.0" y="76.0" text-anchor="middle" data-zh="操作控制 [43:9]" data-en="Op Ctrl [43:9]">操作控制 [43:9]</text>
+<text class="lbl-sub-xs" x="809.0" y="92.0" text-anchor="middle" data-zh="35 bit（直接控制）" data-en="35 bit (Direct)">35 bit（直接控制）</text>
+<text class="lbl-new-box-sm" x="809.0" y="126.0" text-anchor="middle" data-zh="下址 NEXT [5:0]" data-en="NEXT [5:0]">下址 NEXT [5:0]</text>
+<text class="lbl-sub-xs" x="809.0" y="141.0" text-anchor="middle" data-zh="6 bit（显式下址）" data-en="6 bit (Explicit)">6 bit（显式下址）</text>
+<text class="lbl-fsm-id" x="809.0" y="172.0" text-anchor="middle" data-zh="判别 P [8:6]" data-en="Test P [8:6]">判别 P [8:6]</text>
+<text class="lbl-sub-xs" x="809.0" y="187.0" text-anchor="middle" data-zh="3 bit（测试码）" data-en="3 bit (Test code)">3 bit（测试码）</text>
+<text class="lbl-bit" x="432.0" y="120.5" text-anchor="middle">6</text>
+<text class="lbl-sub-xs" x="432.0" y="141.5" text-anchor="middle" data-zh="μAR" data-en="uAR">μAR</text>
+<text class="lbl-bit" x="1028.0" y="72.5" text-anchor="middle">35</text>
+<text class="lbl-fsm-id" x="1158.0" y="71.0" text-anchor="middle" data-zh="至数据通路 &amp; 中断部件" data-en="To Datapath &amp; INT Units">至数据通路 &amp; 中断部件</text>
+<text class="lbl-sub-xs" x="1158.0" y="94.0" text-anchor="middle" data-zh="34 根控制信号（27b 原 + 8b 中断）" data-en="34 signals (27b base + 8b INT)">34 根控制信号（27b 原 + 8b 中断）</text>
+<text class="lbl-new-xs" x="1158.0" y="109.0" text-anchor="middle" data-zh="（若改用字段编码见图 21）" data-en="(Field-coded option: Fig. 21)">（若改用字段编码见图 21）</text>
+<text class="lbl-fsm-id" x="359.0" y="245.0" text-anchor="middle" data-zh="地址转移逻辑" data-en="Branch Addr Logic">地址转移逻辑</text>
+<text class="lbl-sub-xs" x="359.0" y="260.0" text-anchor="middle" data-zh="组合逻辑 → AddrSel[1:0]" data-en="Comb. -&gt; AddrSel[1:0]">组合逻辑 → AddrSel[1:0]</text>
+<text class="lbl-mono-xs" x="359.0" y="272.5" text-anchor="middle" data-zh="判 P, NOP, ZF, INT_req" data-en="Tests P, NOP, ZF, INT">判 P, NOP, ZF, INT_req</text>
+<text class="lbl-fsm-id" x="650.0" y="245.0" text-anchor="middle" data-zh="Dispatch ROM（4-Bank）" data-en="Dispatch ROM (4-Bank)">Dispatch ROM（4-Bank）</text>
+<text class="lbl-mono-xs" x="650.0" y="260.0" text-anchor="middle">{P[1:0], op, funct} → B0</text>
+<text class="lbl-sub-xs" x="650.0" y="272.5" text-anchor="middle" data-zh="S6 / S7 / S11 / S13 映射" data-en="Maps S6 / S7 / S11 / S13">S6 / S7 / S11 / S13 映射</text>
+<text class="lbl-pin-xs" x="496.0" y="241.0" text-anchor="start">op==0</text>
+<text class="lbl-pin-xs" x="496.0" y="255.0" text-anchor="start">ZF</text>
+<text class="lbl-new-xs" x="496.0" y="269.0" text-anchor="start">INT_req</text>
+<text class="lbl-bit" x="806.0" y="235.5" text-anchor="middle">4</text>
+<text class="lbl-pin-sm" x="854.0" y="246.0" text-anchor="start">IR.op</text>
+<text class="lbl-bit" x="806.0" y="256.5" text-anchor="middle">3</text>
+<text class="lbl-pin-sm" x="854.0" y="267.0" text-anchor="start">IR.funct</text>
+<text class="lbl-pin-xs" x="792.0" y="206.5" text-anchor="middle">P[2:0] (3b)</text>
+<text class="lbl-pin-xs" x="658.0" y="220.0" text-anchor="start">P[1:0]</text>
+<text class="lbl-pin-xs" x="242.0" y="245.0" text-anchor="middle">AddrSel</text>
+<text class="lbl-pin-xs" x="242.0" y="261.0" text-anchor="middle">2b</text>
+<text class="lbl-bit" x="300.0" y="283.5" text-anchor="middle">6</text>
+<text class="lbl-pin-xs" x="460.0" y="287.5" text-anchor="middle" data-zh="B0[5:0] (映射首址)" data-en="B0[5:0] (mapped addr)">B0[5:0] (映射首址)</text>
+<text class="lbl-bit-mem" x="928.0" y="121.5" text-anchor="middle">6</text>
+<text class="lbl-new-xs" x="802.0" y="305.5" text-anchor="middle" data-zh="NEXT[5:0]（显式下址回授，无需 +1 增量器）" data-en="NEXT[5:0] (explicit next-addr loop, no +1 incrementer)">NEXT[5:0]（显式下址回授，无需 +1 增量器）</text>
+<text class="lbl-fsm-id" x="1143.0" y="168.0" text-anchor="middle" data-zh="断定法特点（主表采用 ★）" data-en="Explicit Next-Addr (Main ★)">断定法特点（主表采用 ★）</text>
+<text class="lbl-sub-xs" x="1026.0" y="190.0" text-anchor="start" data-zh="· 控存：33 × 44 b = 1,452 b" data-en="· CM: 33 × 44 b = 1,452 b">· 控存：33 × 44 b = 1,452 b</text>
+<text class="lbl-sub-xs" x="1026.0" y="207.0" text-anchor="start" data-zh="· 顺序字段：P(3b) + NEXT(6b)" data-en="· Seq: P(3b) + NEXT(6b)">· 顺序字段：P(3b) + NEXT(6b)</text>
+<text class="lbl-sub-xs" x="1026.0" y="224.0" text-anchor="start" data-zh="· S8/S9 直接共享 S10 WB_RD" data-en="· S8/S9 share S10 WB_RD">· S8/S9 直接共享 S10 WB_RD</text>
+<text class="lbl-sub-xs" x="1026.0" y="241.0" text-anchor="start" data-zh="· 末态 NEXT=0x00, P=001" data-en="· End: NEXT=0x00, P=001">· 末态 NEXT=0x00, P=001</text>
+<text class="lbl-sub-xs" x="1026.0" y="258.0" text-anchor="start" data-zh="· 地址可任意排布，易改易扩" data-en="· Arbitrary addr placement">· 地址可任意排布，易改易扩</text>
+<text class="lbl-panel" x="36.0" y="355.0" text-anchor="start" data-zh="(b) 计数法微程序控制器（隐式 μAR + 1 · 控存 34 × 38 b 直接控制 · 蓝框标出与断定法的 3 处结构差异）" data-en="(b) Counter-Based Microprogrammed CU (Implicit uAR + 1 · CM: 34 × 38 b · Blue = 3 Structural Diffs)">(b) 计数法微程序控制器（隐式 μAR + 1 · 控存 34 × 38 b 直接控制 · 蓝框标出与断定法的 3 处结构差异）</text>
+<text class="lbl-mux" x="216.5" y="486.0" text-anchor="middle">MUX</text>
+<text class="lbl-pin-xs" x="216.5" y="499.0" text-anchor="middle">4:1 6b</text>
+<text class="lbl-pin-xs" x="185.5" y="449.0" text-anchor="start">00</text>
+<text class="lbl-pin-xs" x="185.5" y="477.0" text-anchor="start">01</text>
+<text class="lbl-pin-xs" x="185.5" y="505.0" text-anchor="start">10</text>
+<text class="lbl-pin-xs" x="185.5" y="533.0" text-anchor="start">11</text>
+<text class="lbl-mono-xs" x="138.0" y="505.0" text-anchor="end">0x00 (S0)</text>
+<text class="lbl-new-xs" x="138.0" y="533.0" text-anchor="end">0x20 (S31*)</text>
+<text class="lbl-box" x="343.0" y="474.0" text-anchor="middle" data-zh="μAR (6b)" data-en="uAR (6b)">μAR (6b)</text>
+<text class="lbl-sub" x="343.0" y="491.0" text-anchor="middle" data-zh="微地址计数器" data-en="Micro-Addr Reg">微地址计数器</text>
+<text class="lbl-mono-xs" x="343.0" y="508.0" text-anchor="middle">0x00 – 0x21</text>
+<text class="lbl-pin-sm" x="316.0" y="543.0" text-anchor="middle">clk</text>
+<text class="lbl-pin-sm" x="368.0" y="543.0" text-anchor="middle">rst(→0)</text>
+<text class="lbl-bit" x="260.0" y="480.5" text-anchor="middle">6</text>
+<text class="lbl-new-box" x="337.0" y="395.5" text-anchor="middle">+1</text>
+<text class="lbl-new-xs" x="341.0" y="366.0" text-anchor="middle" data-zh="① 增量器" data-en="① Incrementer">① 增量器</text>
+<text class="lbl-bit-mem" x="162.0" y="384.5" text-anchor="middle">6</text>
+<text class="lbl-new-xs" x="230.0" y="386.0" text-anchor="middle" data-zh="μAR + 1（默认顺序）" data-en="uAR + 1 (default seq)">μAR + 1（默认顺序）</text>
+<text class="lbl-box" x="596.0" y="450.0" text-anchor="middle" data-zh="控制存储器 CM / CS" data-en="Control Memory (CM / CS)">控制存储器 CM / CS</text>
+<text class="lbl-new-box-sm" x="596.0" y="470.0" text-anchor="middle">ROM · 34* × 38 bit</text>
+<text class="lbl-new-xs" x="596.0" y="489.0" text-anchor="middle" data-zh="② 去掉 NEXT 字段（−6 b/条）" data-en="② No NEXT field (-6 b/word)">② 去掉 NEXT 字段（−6 b/条）</text>
+<text class="lbl-sub-xs" x="596.0" y="510.0" text-anchor="middle" data-zh="组合读出（无 μIR 锁存）" data-en="Combinational read (no uIR)">组合读出（无 μIR 锁存）</text>
+<text class="lbl-mono-xs" x="596.0" y="529.0" text-anchor="middle" data-zh="* S8 复制 1 条 WB_RD 保持连续" data-en="* S8 dupes 1 WB_RD word">* S8 复制 1 条 WB_RD 保持连续</text>
+<text class="lbl-fsm-id" x="809.0" y="448.0" text-anchor="middle" data-zh="操作控制 [37:3]" data-en="Op Ctrl [37:3]">操作控制 [37:3]</text>
+<text class="lbl-sub-xs" x="809.0" y="466.0" text-anchor="middle" data-zh="35 bit（直接控制）" data-en="35 bit (Direct)">35 bit（直接控制）</text>
+<text class="lbl-new-box-sm" x="809.0" y="511.0" text-anchor="middle" data-zh="判别 P [2:0]" data-en="Test P [2:0]">判别 P [2:0]</text>
+<text class="lbl-sub-xs" x="809.0" y="529.0" text-anchor="middle" data-zh="3 bit（含 P_RET）" data-en="3 bit (incl. P_RET)">3 bit（含 P_RET）</text>
+<text class="lbl-bit" x="1028.0" y="445.5" text-anchor="middle">35</text>
+<text class="lbl-fsm-id" x="1158.0" y="444.0" text-anchor="middle" data-zh="至数据通路 &amp; 中断部件" data-en="To Datapath &amp; INT Units">至数据通路 &amp; 中断部件</text>
+<text class="lbl-sub-xs" x="1158.0" y="467.0" text-anchor="middle" data-zh="与断定法完全相同的 34 根信号" data-en="Identical 34 output signals">与断定法完全相同的 34 根信号</text>
+<text class="lbl-new-box-sm" x="359.0" y="596.0" text-anchor="middle" data-zh="③ 地址转移逻辑" data-en="③ Branch Addr Logic">③ 地址转移逻辑</text>
+<text class="lbl-new-xs" x="359.0" y="611.0" text-anchor="middle" data-zh="启用 P=011 (P_RET→0x00)" data-en="Enables P=011 (P_RET-&gt;0)">启用 P=011 (P_RET→0x00)</text>
+<text class="lbl-sub-xs" x="359.0" y="624.0" text-anchor="middle" data-zh="防止末拍 μAR+1 越界滑入" data-en="Stops end-cycle uAR+1 fall">防止末拍 μAR+1 越界滑入</text>
+<text class="lbl-fsm-id" x="650.0" y="597.0" text-anchor="middle" data-zh="Dispatch ROM（4-Bank）" data-en="Dispatch ROM (4-Bank)">Dispatch ROM（4-Bank）</text>
+<text class="lbl-mono-xs" x="650.0" y="612.0" text-anchor="middle">{P[1:0], op, funct} → B0*</text>
+<text class="lbl-sub-xs" x="650.0" y="624.5" text-anchor="middle" data-zh="按连续排布首址微调 +1" data-en="Adjusted +1 for contiguous">按连续排布首址微调 +1</text>
+<text class="lbl-pin-xs" x="496.0" y="593.0" text-anchor="start">op==0</text>
+<text class="lbl-pin-xs" x="496.0" y="607.0" text-anchor="start">ZF</text>
+<text class="lbl-new-xs" x="496.0" y="621.0" text-anchor="start">INT_req</text>
+<text class="lbl-bit" x="806.0" y="587.5" text-anchor="middle">4</text>
+<text class="lbl-pin-sm" x="854.0" y="598.0" text-anchor="start">IR.op</text>
+<text class="lbl-bit" x="806.0" y="608.5" text-anchor="middle">3</text>
+<text class="lbl-pin-sm" x="854.0" y="619.0" text-anchor="start">IR.funct</text>
+<text class="lbl-new-xs" x="792.0" y="558.5" text-anchor="middle">P[2:0] (3b)</text>
+<text class="lbl-pin-xs" x="242.0" y="597.0" text-anchor="middle">AddrSel</text>
+<text class="lbl-pin-xs" x="242.0" y="613.0" text-anchor="middle">2b</text>
+<text class="lbl-bit" x="300.0" y="636.5" text-anchor="middle">6</text>
+<text class="lbl-pin-xs" x="460.0" y="640.5" text-anchor="middle" data-zh="B0*[5:0] (连续排布首址)" data-en="B0*[5:0] (contiguous entry)">B0*[5:0] (连续排布首址)</text>
+<text class="lbl-new-box-sm" x="1143.0" y="520.0" text-anchor="middle" data-zh="计数法特点（3 处差异）" data-en="Counter Method (3 Diffs)">计数法特点（3 处差异）</text>
+<text class="lbl-sub-xs" x="1026.0" y="542.0" text-anchor="start" data-zh="· 控存：34 × 38 b = 1,292 b" data-en="· CM: 34 × 38 b = 1,292 b">· 控存：34 × 38 b = 1,292 b</text>
+<text class="lbl-sub-xs" x="1026.0" y="559.0" text-anchor="start" data-zh="· ① 需 6b +1 增量器" data-en="· ① Adds 6b +1 incrementer">· ① 需 6b +1 增量器</text>
+<text class="lbl-sub-xs" x="1026.0" y="576.0" text-anchor="start" data-zh="· ② 省 NEXT (−6 b/条)" data-en="· ② Drops NEXT (-6 b/word)">· ② 省 NEXT (−6 b/条)</text>
+<text class="lbl-sub-xs" x="1026.0" y="593.0" text-anchor="start" data-zh="· ③ 必用 P_RET 归零 0x00" data-en="· ③ Needs P_RET -&gt; 0x00">· ③ 必用 P_RET 归零 0x00</text>
+<text class="lbl-sub-xs" x="1026.0" y="610.0" text-anchor="start" data-zh="· 须连续排布，共享段受限" data-en="· Must be contiguous">· 须连续排布，共享段受限</text>
+</svg></div>
+    <div class="fig-note"
+         data-zh="无 μIR 单拍等价：现代时序下，μAR 经组合读出 CM ROM 直接输出控制信号，每拍执行 1 条微指令，与图 19 硬连线 Moore FSM 逐拍 100% 同 CPI（无额外预取延迟）。"
+         data-en="Zero-uIR single-cycle equivalence: uAR drives combinational CM ROM directly so each clock executes 1 microinstruction with identical CPI to Fig. 19 hardwired Moore FSM.">无 μIR 单拍等价：现代时序下，μAR 经组合读出 CM ROM 直接输出控制信号，每拍执行 1 条微指令，与图 19 硬连线 Moore FSM 逐拍 100% 同 CPI（无额外预取延迟）。</div>
+  </section>
+
+  <section class="fig-card" data-card="enc">
+    <div class="fig-cap"
+         data-zh="图 21 · 水平型微指令格式与操作控制字段编码对照（直接控制 35b vs 字段直接编码 20b）"
+         data-en="Fig. 21 · Horizontal Microinstruction Format: Direct Control (35b) vs Field-Direct Encoding (20b)">图 21 · 水平型微指令格式与操作控制字段编码对照（直接控制 35b vs 字段直接编码 20b）</div>
+    <div class="svg-frame"><svg id="svg-cu-encoding" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 466" width="1260" height="466">
+<style>
+  .canvas-bg { fill: #ffffff; }
+  .wire { stroke: #1a2433; stroke-width: 1.55; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new { stroke: #1c5ca8; stroke-width: 1.75; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-new-ctrl { stroke: #1c5ca8; stroke-width: 1.25; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-ctrl { stroke: #4b5563; stroke-width: 1.2; fill: none; stroke-linecap: square; stroke-linejoin: miter; }
+  .wire-clk { stroke: #4b5563; stroke-width: 1.05; fill: none; }
+  .wire-omit { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }
+  .tick { stroke: #1a2433; stroke-width: 1.3; }
+  .tick-mem { stroke: #1c5ca8; stroke-width: 1.4; }
+  .arrow { fill: #1a2433; }
+  .arrow-mem { fill: #1c5ca8; }
+  .arrow-ctrl { fill: #4b5563; }
+  .dot { fill: #1a2433; }
+  .dot-mem { fill: #1c5ca8; }
+  .dot-ctrl { fill: #4b5563; }
+  .zone-ctrl { fill: #f5f8fc; stroke: #b8cde3; stroke-width: 1.1; }
+  .zone-entry { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.1; }
+  .box-reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mem, .box-ctrl { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.65; }
+  .box-mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }
+  .box-new { fill: #e1ecf8; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .mem-isr { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.0; }
+  .mem-isr-hi { fill: #eef4fb; stroke: #1c5ca8; stroke-width: 1.15; }
+  .clk-tri { fill: none; stroke: #1a2433; stroke-width: 1.15; stroke-linejoin: miter; }
+  .fsm-box { fill: #ffffff; stroke: #1a2433; stroke-width: 1.45; }
+  .fsm-box-dash { fill: #f8fafc; stroke: #64748b; stroke-width: 1.45; stroke-dasharray: 6 3; }
+  .fsm-box-new { fill: #ffffff; stroke: #1c5ca8; stroke-width: 1.85; }
+  .fsm-hdr { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-sh { fill: #dde6f2; stroke: #1a2433; stroke-width: 1.0; }
+  .fsm-hdr-new { fill: #d7e6f7; stroke: #1c5ca8; stroke-width: 1.05; }
+  .fsm-dia { fill: #e6eff9; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }
+  .bar-op { fill: #1a2433; stroke: #1a2433; stroke-width: 0.6; }
+  .bar-p { fill: #1c5ca8; stroke: #1c5ca8; stroke-width: 0.6; }
+  .bar-nxt { fill: #8fb4dc; stroke: #1c5ca8; stroke-width: 0.6; }
+  text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif; }
+  .lbl-panel { font-size: 12.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-zone { font-size: 10.8px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-box { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+  .lbl-new-box { font-size: 12.0px; font-weight: 700; fill: #12437d; }
+  .lbl-new-box-sm { font-size: 10.6px; font-weight: 700; fill: #12437d; }
+  .lbl-mux { font-size: 10.8px; font-weight: 700; fill: #0f172a; }
+  .lbl-sub { font-size: 10.0px; fill: #334155; }
+  .lbl-sub-xs { font-size: 9.0px; fill: #475569; }
+  .lbl-new-xs { font-size: 9.1px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-pin-sm { font-size: 9.2px; font-weight: 600; fill: #1e293b; }
+  .lbl-pin-xs { font-size: 8.4px; font-weight: 600; fill: #334155; }
+  .lbl-bit { font-size: 9.2px; font-weight: 700; fill: #0f172a; }
+  .lbl-bit-mem { font-size: 9.2px; font-weight: 700; fill: #1c5ca8; }
+  .lbl-fsm-id { font-size: 10.3px; font-weight: 700; fill: #0f172a; }
+  .lbl-addr-tag { font-size: 8.6px; font-weight: 700; fill: #1c5ca8; font-family: "DejaVu Sans Mono", monospace; }
+  .lbl-fsm-rtl { font-size: 9.6px; font-weight: 600; fill: #0f172a; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-fsm-sig { font-size: 8.5px; fill: #475569; }
+  .lbl-mono-xs { font-size: 8.9px; fill: #1e293b; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }
+  .lbl-bar-w { font-size: 8.6px; font-weight: 700; fill: #ffffff; font-family: "DejaVu Sans Mono", monospace; }
+  /* Monochrome B/W Print Theme */
+  .bw .wire-new, .bw .tick-mem { stroke: #000000; }
+  .bw .wire-ctrl, .bw .wire-new-ctrl { stroke: #222222; stroke-dasharray: 4 2.5; }
+  .bw .arrow-mem, .bw .arrow-ctrl, .bw .dot-mem, .bw .dot-ctrl { fill: #000000; }
+  .bw .box-reg, .bw .box-mem, .bw .box-ctrl, .bw .box-mux, .bw .fsm-box { fill: #ffffff; stroke: #000000; }
+  .bw .box-new, .bw .fsm-dia, .bw .mem-isr-hi { fill: #efefef; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-box-new { fill: #ffffff; stroke: #000000; stroke-width: 1.9; }
+  .bw .fsm-hdr, .bw .fsm-hdr-sh { fill: #f2f2f2; stroke: #000000; }
+  .bw .fsm-hdr-new { fill: #dcdcdc; stroke: #000000; }
+  .bw .zone-ctrl, .bw .zone-entry { fill: #fafafa; stroke: #777777; }
+  .bw .lbl-zone, .bw .lbl-new-box, .bw .lbl-new-box-sm, .bw .lbl-new-xs, .bw .lbl-bit-mem, .bw .lbl-addr-tag { fill: #000000; }
+  .bw .bar-op { fill: #111111; stroke: #000000; }
+  .bw .bar-p { fill: #666666; stroke: #000000; }
+  .bw .bar-nxt { fill: #cccccc; stroke: #000000; }
+</style>
+<rect class="canvas-bg" x="0" y="0" width="1260" height="466"/>
+<line class="wire" x1="401.0" y1="88.0" x2="401.0" y2="104.8"/>
+<polygon class="arrow" points="401.0,108.0 398.9,103.0 403.1,103.0"/>
+<line class="wire-new" x1="871.5" y1="88.0" x2="871.5" y2="104.8"/>
+<polygon class="arrow-mem" points="871.5,108.0 869.4,103.0 873.6,103.0"/>
+<line class="wire" x1="1019.5" y1="88.0" x2="1019.5" y2="104.8"/>
+<polygon class="arrow" points="1019.5,108.0 1017.4,103.0 1021.6,103.0"/>
+<line class="wire" x1="1141.0" y1="88.0" x2="1141.0" y2="104.8"/>
+<polygon class="arrow" points="1141.0,108.0 1138.9,103.0 1143.1,103.0"/>
+<line class="wire-omit" x1="38.0" y1="134.0" x2="1222.0" y2="134.0"/>
+<line class="wire-new" x1="120.0" y1="220.0" x2="120.0" y2="244.8"/>
+<polygon class="arrow-mem" points="120.0,248.0 117.9,243.0 122.1,243.0"/>
+<line class="wire-new" x1="120.0" y1="290.0" x2="120.0" y2="308.8"/>
+<polygon class="arrow-mem" points="120.0,312.0 117.9,307.0 122.1,307.0"/>
+<line class="tick-mem" x1="116.0" y1="304.0" x2="124.0" y2="294.0"/>
+<line class="wire-new" x1="284.0" y1="220.0" x2="284.0" y2="244.8"/>
+<polygon class="arrow-mem" points="284.0,248.0 281.9,243.0 286.1,243.0"/>
+<line class="wire-new" x1="284.0" y1="290.0" x2="284.0" y2="308.8"/>
+<polygon class="arrow-mem" points="284.0,312.0 281.9,307.0 286.1,307.0"/>
+<line class="tick-mem" x1="280.0" y1="304.0" x2="288.0" y2="294.0"/>
+<line class="wire" x1="435.0" y1="220.0" x2="435.0" y2="244.8"/>
+<polygon class="arrow" points="435.0,248.0 432.9,243.0 437.1,243.0"/>
+<line class="wire" x1="435.0" y1="290.0" x2="435.0" y2="308.8"/>
+<polygon class="arrow" points="435.0,312.0 432.9,307.0 437.1,307.0"/>
+<line class="tick" x1="431.0" y1="304.0" x2="439.0" y2="294.0"/>
+<line class="wire" x1="571.0" y1="220.0" x2="571.0" y2="244.8"/>
+<polygon class="arrow" points="571.0,248.0 568.9,243.0 573.1,243.0"/>
+<line class="wire" x1="571.0" y1="290.0" x2="571.0" y2="308.8"/>
+<polygon class="arrow" points="571.0,312.0 568.9,307.0 573.1,307.0"/>
+<line class="tick" x1="567.0" y1="304.0" x2="575.0" y2="294.0"/>
+<line class="wire" x1="691.0" y1="220.0" x2="691.0" y2="244.8"/>
+<polygon class="arrow" points="691.0,248.0 688.9,243.0 693.1,243.0"/>
+<line class="wire" x1="691.0" y1="290.0" x2="691.0" y2="308.8"/>
+<polygon class="arrow" points="691.0,312.0 688.9,307.0 693.1,307.0"/>
+<line class="tick" x1="687.0" y1="304.0" x2="695.0" y2="294.0"/>
+<line class="wire-new" x1="797.0" y1="220.0" x2="797.0" y2="244.8"/>
+<polygon class="arrow-mem" points="797.0,248.0 794.9,243.0 799.1,243.0"/>
+<line class="wire-new" x1="797.0" y1="290.0" x2="797.0" y2="308.8"/>
+<polygon class="arrow-mem" points="797.0,312.0 794.9,307.0 799.1,307.0"/>
+<line class="tick-mem" x1="793.0" y1="304.0" x2="801.0" y2="294.0"/>
+<line class="wire-new" x1="908.0" y1="220.0" x2="908.0" y2="244.8"/>
+<polygon class="arrow-mem" points="908.0,248.0 905.9,243.0 910.1,243.0"/>
+<line class="wire-new" x1="908.0" y1="290.0" x2="908.0" y2="308.8"/>
+<polygon class="arrow-mem" points="908.0,312.0 905.9,307.0 910.1,307.0"/>
+<line class="tick-mem" x1="904.0" y1="304.0" x2="912.0" y2="294.0"/>
+<line class="wire-ctrl" x1="1012.0" y1="220.0" x2="1012.0" y2="256.8"/>
+<polygon class="arrow-ctrl" points="1012.0,260.0 1009.9,255.0 1014.1,255.0"/>
+<line class="wire-ctrl" x1="1140.0" y1="220.0" x2="1140.0" y2="256.8"/>
+<polygon class="arrow-ctrl" points="1140.0,260.0 1137.9,255.0 1142.1,255.0"/>
+<line class="wire-new-ctrl" x1="46.0" y1="333.0" x2="958.0" y2="333.0"/>
+<line class="wire-omit" x1="38.0" y1="358.0" x2="1222.0" y2="358.0"/>
+<rect class="box-reg" x="38.0" y="44.0" width="726.0" height="44.0"/>
+<rect class="box-new" x="764.0" y="44.0" width="215.0" height="44.0"/>
+<rect class="fsm-hdr-sh" x="979.0" y="44.0" width="81.0" height="44.0"/>
+<rect class="box-mem" x="1060.0" y="44.0" width="162.0" height="44.0"/>
+<rect class="box-new" x="38.0" y="176.0" width="164.0" height="44.0"/>
+<rect class="mem-isr-hi" x="44.0" y="248.0" width="152.0" height="42.0"/>
+<rect class="box-new" x="202.0" y="176.0" width="164.0" height="44.0"/>
+<rect class="mem-isr-hi" x="208.0" y="248.0" width="152.0" height="42.0"/>
+<rect class="box-reg" x="366.0" y="176.0" width="138.0" height="44.0"/>
+<rect class="box-ctrl" x="372.0" y="248.0" width="126.0" height="42.0"/>
+<rect class="box-reg" x="504.0" y="176.0" width="134.0" height="44.0"/>
+<rect class="box-ctrl" x="510.0" y="248.0" width="122.0" height="42.0"/>
+<rect class="box-mem" x="638.0" y="176.0" width="106.0" height="44.0"/>
+<rect class="box-ctrl" x="644.0" y="248.0" width="94.0" height="42.0"/>
+<rect class="box-new" x="744.0" y="176.0" width="106.0" height="44.0"/>
+<rect class="mem-isr-hi" x="750.0" y="248.0" width="94.0" height="42.0"/>
+<rect class="box-new" x="850.0" y="176.0" width="116.0" height="44.0"/>
+<rect class="mem-isr-hi" x="856.0" y="248.0" width="104.0" height="42.0"/>
+<rect class="fsm-hdr-sh" x="966.0" y="176.0" width="92.0" height="44.0"/>
+<rect class="box-mem" x="1058.0" y="176.0" width="164.0" height="44.0"/>
+<rect class="bar-op" x="210.0" y="389.0" width="476.0" height="13.5"/>
+<rect class="bar-p" x="686.0" y="389.0" width="40.8" height="13.5"/>
+<rect class="bar-nxt" x="726.8" y="389.0" width="81.6" height="13.5"/>
+<rect class="bar-op" x="210.0" y="407.0" width="476.0" height="13.5"/>
+<rect class="bar-p" x="686.0" y="407.0" width="40.8" height="13.5"/>
+<rect class="bar-op" x="210.0" y="425.0" width="272.0" height="13.5"/>
+<rect class="bar-p" x="482.0" y="425.0" width="40.8" height="13.5"/>
+<rect class="bar-nxt" x="522.8" y="425.0" width="81.6" height="13.5"/>
+<rect class="bar-op" x="210.0" y="443.0" width="272.0" height="13.5"/>
+<rect class="bar-p" x="482.0" y="443.0" width="40.8" height="13.5"/>
+<rect class="bar-op" x="1110.0" y="392.0" width="16.0" height="11.0"/>
+<rect class="bar-p" x="1110.0" y="412.0" width="16.0" height="11.0"/>
+<rect class="bar-nxt" x="1110.0" y="432.0" width="16.0" height="11.0"/>
+<text class="lbl-panel" x="38.0" y="28.0" text-anchor="start" data-zh="(a) 直接控制法（全水平 · 44 bit = 35 b 操作控制 + 3 b P + 6 b NEXT · 零译码器、最快输出）" data-en="(a) Direct Control Format (Full Horizontal · 44 bit = 35 b Op Ctrl + 3 b P + 6 b NEXT · Zero Decoder)">(a) 直接控制法（全水平 · 44 bit = 35 b 操作控制 + 3 b P + 6 b NEXT · 零译码器、最快输出）</text>
+<text class="lbl-fsm-id" x="401.0" y="62.5" text-anchor="middle" data-zh="常规控制信号直接位 [43:17]（26 根 / 27 bit）" data-en="Base Control Direct Bits [43:17] (26 signals / 27 bit)">常规控制信号直接位 [43:17]（26 根 / 27 bit）</text>
+<text class="lbl-mono-xs" x="401.0" y="78.0" text-anchor="middle">PC_out · PC_inc · MAR_in · MEM_rd · MDR_* · IR_* · RegSel[1:0] · RF_* · ALU_* · Z/ZF · IMM/BR/JTA</text>
+<text class="lbl-new-box-sm" x="871.5" y="62.5" text-anchor="middle" data-zh="中断直接位 [16:9] (8b)" data-en="INT Direct [16:9] (8b)">中断直接位 [16:9] (8b)</text>
+<text class="lbl-sub-xs" x="871.5" y="78.0" text-anchor="middle">EPC · VEC · IE · IM · Cause · INTA</text>
+<text class="lbl-fsm-id" x="1019.5" y="62.5" text-anchor="middle">P [8:6]</text>
+<text class="lbl-sub-xs" x="1019.5" y="78.0" text-anchor="middle">3 bit</text>
+<text class="lbl-fsm-id" x="1141.0" y="62.5" text-anchor="middle">NEXT [5:0]</text>
+<text class="lbl-sub-xs" x="1141.0" y="78.0" text-anchor="middle" data-zh="6 bit（断定法）" data-en="6 bit (Explicit)">6 bit（断定法）</text>
+<text class="lbl-pin-xs" x="40.0" y="40.0" text-anchor="start">43</text>
+<text class="lbl-pin-xs" x="762.0" y="40.0" text-anchor="end">17</text>
+<text class="lbl-pin-xs" x="766.0" y="40.0" text-anchor="start">16</text>
+<text class="lbl-pin-xs" x="977.0" y="40.0" text-anchor="end">9</text>
+<text class="lbl-pin-xs" x="981.0" y="40.0" text-anchor="start">8</text>
+<text class="lbl-pin-xs" x="1058.0" y="40.0" text-anchor="end">6</text>
+<text class="lbl-pin-xs" x="1062.0" y="40.0" text-anchor="start">5</text>
+<text class="lbl-pin-xs" x="1220.0" y="40.0" text-anchor="end">0</text>
+<text class="lbl-sub-xs" x="401.0" y="120.0" text-anchor="middle" data-zh="直出 27 b（零译码延迟）" data-en="Direct 27 b (0 decoder delay)">直出 27 b（零译码延迟）</text>
+<text class="lbl-new-xs" x="871.5" y="120.0" text-anchor="middle" data-zh="直出 8 b 中断控制" data-en="Direct 8 b INT ctrl">直出 8 b 中断控制</text>
+<text class="lbl-sub-xs" x="1019.5" y="120.0" text-anchor="middle" data-zh="→ 转移逻辑" data-en="-&gt; Branch">→ 转移逻辑</text>
+<text class="lbl-sub-xs" x="1141.0" y="120.0" text-anchor="middle" data-zh="→ MUX 00" data-en="-&gt; MUX 00">→ MUX 00</text>
+<text class="lbl-panel" x="38.0" y="158.0" text-anchor="start" data-zh="(b) 字段直接编码法（互斥微操作分组 · 29 bit = 20 b 操作控制 + 3 b P + 6 b NEXT · 操作字段省 15 b / −42.9%）" data-en="(b) Field-Direct Encoded Format (Mutual-Exclusion Groups · 29 bit = 20 b Op Ctrl + 9 b Seq · -42.9% Op Bits)">(b) 字段直接编码法（互斥微操作分组 · 29 bit = 20 b 操作控制 + 3 b P + 6 b NEXT · 操作字段省 15 b / −42.9%）</text>
+<text class="lbl-new-box-sm" x="120.0" y="194.0" text-anchor="middle">F1 · IBUS_SRC</text>
+<text class="lbl-sub-xs" x="120.0" y="209.5" text-anchor="middle">4b [28:25]</text>
+<text class="lbl-fsm-id" x="120.0" y="266.0" text-anchor="middle" data-zh="4→16 译码" data-en="4:16 Dec">4→16 译码</text>
+<text class="lbl-pin-xs" x="120.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit-mem" x="129.0" y="302.2" text-anchor="start">9</text>
+<text class="lbl-sub-xs" x="120.0" y="323.5" text-anchor="middle" data-zh="9 路 *_out" data-en="9x *_out">9 路 *_out</text>
+<text class="lbl-new-box-sm" x="284.0" y="194.0" text-anchor="middle">F2 · IBUS_DST</text>
+<text class="lbl-sub-xs" x="284.0" y="209.5" text-anchor="middle">4b [24:21]</text>
+<text class="lbl-fsm-id" x="284.0" y="266.0" text-anchor="middle" data-zh="4→16 译码" data-en="4:16 Dec">4→16 译码</text>
+<text class="lbl-pin-xs" x="284.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit-mem" x="293.0" y="302.2" text-anchor="start">9</text>
+<text class="lbl-sub-xs" x="284.0" y="323.5" text-anchor="middle" data-zh="9 路 *_in" data-en="9x *_in">9 路 *_in</text>
+<text class="lbl-fsm-id" x="435.0" y="194.0" text-anchor="middle">F3 · MEM_BUS</text>
+<text class="lbl-sub-xs" x="435.0" y="209.5" text-anchor="middle">3b [20:18]</text>
+<text class="lbl-fsm-id" x="435.0" y="266.0" text-anchor="middle" data-zh="3→8 + OR" data-en="3:8 + OR">3→8 + OR</text>
+<text class="lbl-pin-xs" x="435.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit" x="444.0" y="302.2" text-anchor="start">6</text>
+<text class="lbl-sub-xs" x="435.0" y="323.5" text-anchor="middle" data-zh="rd/wr + MDR_E" data-en="rd/wr + MDR_E">rd/wr + MDR_E</text>
+<text class="lbl-fsm-id" x="571.0" y="194.0" text-anchor="middle">F4 · ALU_OP</text>
+<text class="lbl-sub-xs" x="571.0" y="209.5" text-anchor="middle">3b [17:15]</text>
+<text class="lbl-fsm-id" x="571.0" y="266.0" text-anchor="middle" data-zh="3→8 + OR" data-en="3:8 + OR">3→8 + OR</text>
+<text class="lbl-pin-xs" x="571.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit" x="580.0" y="302.2" text-anchor="start">4</text>
+<text class="lbl-sub-xs" x="571.0" y="323.5" text-anchor="middle" data-zh="ALU / Z / ZF" data-en="ALU / Z / ZF">ALU / Z / ZF</text>
+<text class="lbl-fsm-id" x="691.0" y="194.0" text-anchor="middle">F5 · RegSel</text>
+<text class="lbl-sub-xs" x="691.0" y="209.5" text-anchor="middle">2b [14:13]</text>
+<text class="lbl-fsm-id" x="691.0" y="266.0" text-anchor="middle" data-zh="直连 MUX" data-en="Direct">直连 MUX</text>
+<text class="lbl-pin-xs" x="691.0" y="281.0" text-anchor="middle" data-zh="无译码" data-en="No dec">无译码</text>
+<text class="lbl-bit" x="700.0" y="302.2" text-anchor="start">2</text>
+<text class="lbl-sub-xs" x="691.0" y="323.5" text-anchor="middle" data-zh="RegSel[1:0]" data-en="RegSel[1:0]">RegSel[1:0]</text>
+<text class="lbl-new-box-sm" x="797.0" y="194.0" text-anchor="middle">F6 · IE_OP</text>
+<text class="lbl-sub-xs" x="797.0" y="209.5" text-anchor="middle">2b [12:11]</text>
+<text class="lbl-fsm-id" x="797.0" y="266.0" text-anchor="middle" data-zh="2→4 译码" data-en="2:4 Dec">2→4 译码</text>
+<text class="lbl-pin-xs" x="797.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit-mem" x="806.0" y="302.2" text-anchor="start">2</text>
+<text class="lbl-sub-xs" x="797.0" y="323.5" text-anchor="middle" data-zh="IE_set / clr" data-en="IE_set / clr">IE_set / clr</text>
+<text class="lbl-new-box-sm" x="908.0" y="194.0" text-anchor="middle">F7 · MISC</text>
+<text class="lbl-sub-xs" x="908.0" y="209.5" text-anchor="middle">2b [10:9]</text>
+<text class="lbl-fsm-id" x="908.0" y="266.0" text-anchor="middle" data-zh="2→4 译码" data-en="2:4 Dec">2→4 译码</text>
+<text class="lbl-pin-xs" x="908.0" y="281.0" text-anchor="middle" data-zh="0 = 空操作" data-en="0 = NOP">0 = 空操作</text>
+<text class="lbl-bit-mem" x="917.0" y="302.2" text-anchor="start">3</text>
+<text class="lbl-sub-xs" x="908.0" y="323.5" text-anchor="middle" data-zh="inc/Cause/INTA" data-en="inc/Cause/INTA">inc/Cause/INTA</text>
+<text class="lbl-fsm-id" x="1012.0" y="194.0" text-anchor="middle">P [8:6]</text>
+<text class="lbl-sub-xs" x="1012.0" y="209.5" text-anchor="middle">3 bit</text>
+<text class="lbl-sub-xs" x="1012.0" y="274.0" text-anchor="middle" data-zh="→ 转移逻辑" data-en="-&gt; Branch">→ 转移逻辑</text>
+<text class="lbl-fsm-id" x="1140.0" y="194.0" text-anchor="middle">NEXT [5:0]</text>
+<text class="lbl-sub-xs" x="1140.0" y="209.5" text-anchor="middle" data-zh="6 bit（计数法省）" data-en="6 bit (0 in Ctr)">6 bit（计数法省）</text>
+<text class="lbl-sub-xs" x="1140.0" y="274.0" text-anchor="middle" data-zh="→ MUX 00" data-en="-&gt; MUX 00">→ MUX 00</text>
+<text class="lbl-new-xs" x="502.0" y="345.5" text-anchor="middle" data-zh="译码还原总计：9 + 9 + 6 + 4 + 2 + 2 + 3 = 35 bit（与直接控制法 33 态 100% 无损等价，零互斥冲突）" data-en="Decoded total: 9 + 9 + 6 + 4 + 2 + 2 + 3 = 35 bit (100% lossless across all 33 states, 0 conflicts)">译码还原总计：9 + 9 + 6 + 4 + 2 + 2 + 3 = 35 bit（与直接控制法 33 态 100% 无损等价，零互斥冲突）</text>
+<text class="lbl-panel" x="38.0" y="377.0" text-anchor="start" data-zh="(c) 四种水平型微指令总位宽与控存 ROM 总容量对比" data-en="(c) Word Width &amp; Total Control Memory (ROM) Bit Capacity Comparison">(c) 四种水平型微指令总位宽与控存 ROM 总容量对比</text>
+<text class="lbl-sub-xs" x="198.0" y="400.0" text-anchor="end" data-zh="直接控制 + 断定法 ★" data-en="Direct + Explicit ★">直接控制 + 断定法 ★</text>
+<text class="lbl-bar-w" x="448.0" y="399.2" text-anchor="middle">35b</text>
+<text class="lbl-mono-xs" x="818.4" y="399.6" text-anchor="start" data-zh="44 bit/条 × 33 条 = 1,452 bit（100.0%）" data-en="44b × 33w = 1,452 bit (100.0%)">44 bit/条 × 33 条 = 1,452 bit（100.0%）</text>
+<text class="lbl-sub-xs" x="198.0" y="418.0" text-anchor="end" data-zh="直接控制 + 计数法" data-en="Direct + Counter">直接控制 + 计数法</text>
+<text class="lbl-bar-w" x="448.0" y="417.2" text-anchor="middle">35b</text>
+<text class="lbl-mono-xs" x="736.8" y="417.6" text-anchor="start" data-zh="38 bit/条 × 34 条 = 1,292 bit（−11.0%）" data-en="38b × 34w = 1,292 bit (−11.0%)">38 bit/条 × 34 条 = 1,292 bit（−11.0%）</text>
+<text class="lbl-sub-xs" x="198.0" y="436.0" text-anchor="end" data-zh="字段编码 + 断定法" data-en="Field-Coded + Explicit">字段编码 + 断定法</text>
+<text class="lbl-bar-w" x="346.0" y="435.2" text-anchor="middle">20b</text>
+<text class="lbl-mono-xs" x="614.4" y="435.6" text-anchor="start" data-zh="29 bit/条 × 33 条 = 957 bit（−34.1%）" data-en="29b × 33w = 957 bit (−34.1%)">29 bit/条 × 33 条 = 957 bit（−34.1%）</text>
+<text class="lbl-sub-xs" x="198.0" y="454.0" text-anchor="end" data-zh="字段编码 + 计数法" data-en="Field-Coded + Counter">字段编码 + 计数法</text>
+<text class="lbl-bar-w" x="346.0" y="453.2" text-anchor="middle">20b</text>
+<text class="lbl-mono-xs" x="532.8" y="453.6" text-anchor="start" data-zh="23 bit/条 × 34 条 = 782 bit（−46.1%）" data-en="23b × 34w = 782 bit (−46.1%)">23 bit/条 × 34 条 = 782 bit（−46.1%）</text>
+<text class="lbl-sub-xs" x="1132.0" y="401.2" text-anchor="start" data-zh="操作控制" data-en="Op Ctrl">操作控制</text>
+<text class="lbl-sub-xs" x="1132.0" y="421.2" text-anchor="start" data-zh="判别 P (3b)" data-en="Test P (3b)">判别 P (3b)</text>
+<text class="lbl-sub-xs" x="1132.0" y="441.2" text-anchor="start" data-zh="下址 NEXT (6b)" data-en="NEXT (6b)">下址 NEXT (6b)</text>
+</svg></div>
+    <div class="fig-note"
+         data-zh="相容 vs 互斥落地：同一拍可并行的相容微操作分属不同字段（如 S31 同时发 F1=1 PC_out, F2=8 EPC_in, F6=2 IE_clr, F7=2 Cause_in）；同字段内严格互斥，0 保留为空操作。"
+         data-en="Compatible vs mutually exclusive: compatible micro-ops occupy separate fields (e.g. S31: F1=1, F2=8, F6=2, F7=2); ops within any field are strictly mutually exclusive, code 0 = NOP.">相容 vs 互斥落地：同一拍可并行的相容微操作分属不同字段（如 S31 同时发 F1=1 PC_out, F2=8 EPC_in, F6=2 IE_clr, F7=2 Cause_in）；同字段内严格互斥，0 保留为空操作。</div>
+  </section>
+
+  <section class="fig-card" data-card="tbl">
+    <div class="fig-cap"
+         data-zh="表 5a–5e · 控制时序、地址转移 ROM、互斥编码、完整 33 条控存微程序表与硬连线布尔式"
+         data-en="Tables 5a–5e · Timing, Branch ROM, Field Encoding, Complete 33-Word Control Memory &amp; Hardwired SOPs">表 5a–5e · 控制时序、地址转移 ROM、互斥编码、完整 33 条控存微程序表与硬连线布尔式</div>
+    
+    <div class="sub-cap" data-zh="表 5a · 控制时序方式与控制器实现范式速览" data-en="Table 5a · Control Timing Taxonomy">表 5a · 控制时序方式与控制器实现范式速览</div>
+    <div class="tbl-wrap"><table class="ctrl-tbl">
+      <thead>
+        <tr>
+          <th data-zh="时序体制" data-en="Timing Scheme">时序体制</th>
+          <th data-zh="核心机制" data-en="Mechanism">核心机制</th>
+          <th data-zh="对应实例" data-en="Example">对应实例</th>
+        </tr>
+      </thead>
+      <tbody><tr><td class="td-sid" data-zh="同步 · 定长周期" data-en="Sync · Fixed Cycle">同步 · 定长周期</td><td class="td-rtl" data-zh="统一按最长指令定长，短指令空等" data-en="Fixed to slowest instr; idle pad">统一按最长指令定长，短指令空等</td><td class="td-ins" data-zh="单周期 CPU (CPI≡1)" data-en="Single-cycle (CPI=1)">单周期 CPU (CPI≡1)</td></tr><tr class="row-hw"><td class="td-sid" data-zh="同步 · 变长周期 ★" data-en="Sync · Variable Cycle ★">同步 · 变长周期 ★</td><td class="td-rtl" data-zh="各指令按需分配不同时钟拍数" data-en="Cycles proportional to instr work">各指令按需分配不同时钟拍数</td><td class="td-ins" data-zh="本多周期 CPU (CPI=7–14)" data-en="This MC CPU (CPI=7–14)">本多周期 CPU (CPI=7–14)</td></tr><tr><td class="td-sid" data-zh="异步控制" data-en="Asynchronous">异步控制</td><td class="td-rtl" data-zh="无全局时钟，靠 Request/Ack 握手" data-en="No global clock; Req/Ack handshake">无全局时钟，靠 Request/Ack 握手</td><td class="td-ins" data-zh="异步总线 / 慢速外设接口" data-en="Async bus / slow I/O">异步总线 / 慢速外设接口</td></tr><tr><td class="td-sid" data-zh="多级（三级）时序" data-en="Multi-level (3-tier)">多级（三级）时序</td><td class="td-rtl" data-zh="状态周期 → 节拍电位 → 节拍脉冲" data-en="State -&gt; Beat level -&gt; Pulse">状态周期 → 节拍电位 → 节拍脉冲</td><td class="td-ins" data-zh="早期教材 / 经典 CISC 机" data-en="Early textbook / CISC">早期教材 / 经典 CISC 机</td></tr><tr class="row-hw"><td class="td-sid" data-zh="现代单级时序 ★" data-en="Modern Flat Clock ★">现代单级时序 ★</td><td class="td-rtl" data-zh="仅用全局时钟上升沿驱动状态/μAR" data-en="Single global rising-edge clk">仅用全局时钟上升沿驱动状态/μAR</td><td class="td-ins" data-zh="本设计硬连线 &amp; 无 μIR 微程序" data-en="This Hardwired &amp; uProg">本设计硬连线 &amp; 无 μIR 微程序</td></tr></tbody>
+    </table></div>
+    
+    
+    <div class="sub-cap" data-zh="表 5b · 判别测试字段 P[2:0] 地址转移真值表与 4-Bank Dispatch ROM 映射表" data-en="Table 5b · Test Field P[2:0] Sequencer Truth Table &amp; 4-Bank Dispatch ROM">表 5b · 判别测试字段 P[2:0] 地址转移真值表与 4-Bank Dispatch ROM 映射表</div>
+    <div class="grid-2">
+      <div class="tbl-wrap"><table class="ctrl-tbl">
+        <thead>
+          <tr><th colspan="6" data-zh="地址转移逻辑：P[2:0] → MUX AddrSel[1:0]" data-en="Branch Logic: P[2:0] -> MUX AddrSel[1:0]">地址转移逻辑：P[2:0] → MUX AddrSel[1:0]</th></tr>
+          <tr><th class="th-meta">P[2:0]</th><th class="th-meta" data-zh="助记" data-en="Tag">助记</th><th class="th-meta" data-zh="测试状态" data-en="Status">测试状态</th><th class="th-new" data-zh="断定法 (33 态)" data-en="Explicit (33w)">断定法 (33 态)</th><th class="th-sig" data-zh="计数法 (34 态)" data-en="Counter (34w)">计数法 (34 态)</th><th class="th-meta" data-zh="所在状态" data-en="Used In">所在状态</th></tr>
+        </thead>
+        <tbody><tr><td class="td-code">000</td><td class="td-c">NONE</td><td class="td-c">×</td><td class="td-rtl">00 → NEXT[5:0]</td><td class="td-rtl">00 → μAR + 1</td><td class="td-ins">S0–S5, S8–S9, S14–S16, S18–S20, S22, S24, S31（断定法另含 S27–S30, S32）</td></tr><tr class="row-hw"><td class="td-code">001</td><td class="td-c">P_INT</td><td class="td-c">INT_req</td><td class="td-rtl">INT? 11(0x1F) : 00(NEXT=0x00)</td><td class="td-rtl">INT? 11(0x20) : 10(0x00)</td><td class="td-ins">6 个常规末态：S10, S12, S17, S21, S25, S26</td></tr><tr class="row-hw"><td class="td-code">010</td><td class="td-c">P_BEQ</td><td class="td-c">ZF, INT_req</td><td class="td-rtl">ZF? 00(0x18) : (INT? 11:10)</td><td class="td-rtl">ZF? 00(μAR+1) : (INT? 11:10)</td><td class="td-ins">S23 BEQ_PCY（未跳时同拍查中断）</td></tr><tr class="row-hw"><td class="td-code">011</td><td class="td-c">P_RET</td><td class="td-c">无条件</td><td class="td-rtl">保留（断定法用 P=000, NEXT=0）</td><td class="td-rtl">10 → 0x00（强制归零防滑入）</td><td class="td-ins">计数法专用：S27–S30 (EI/DI/ERET/SETIM), S32</td></tr><tr class="row-hw"><td class="td-code">100</td><td class="td-c">P_ID</td><td class="td-c">op,fn,INT</td><td class="td-rtl">NOP?(INT?11:10) : 01(B0 b00)</td><td class="td-rtl">NOP?(INT?11:10) : 01(B0* b00)</td><td class="td-ins">S6 ID 一级译码（NOP 兼作末拍中断采样）</td></tr><tr><td class="td-code">101</td><td class="td-c">P_EX</td><td class="td-c">op, fn</td><td class="td-rtl">01 → B0 (ROM bank 01)</td><td class="td-rtl">01 → B0* (ROM bank 01)</td><td class="td-ins">S7 EX_RS 二级分支：ADD/SUB/IMM/BEQ</td></tr><tr><td class="td-code">110</td><td class="td-c">P_IMM</td><td class="td-c">op</td><td class="td-rtl">01 → B0 (ROM bank 10)</td><td class="td-rtl">01 → B0* (ROM bank 10)</td><td class="td-ins">S11 EX_IMM：ADDI(S12) / LW,SW(S13)</td></tr><tr><td class="td-code">111</td><td class="td-c">P_MEM</td><td class="td-c">op</td><td class="td-rtl">01 → B0 (ROM bank 11)</td><td class="td-rtl">01 → B0* (ROM bank 11)</td><td class="td-ins">S13 MEM_A0：LW(S14) / SW(S18)</td></tr></tbody>
+      </table></div>
+      <div class="tbl-wrap"><table class="ctrl-tbl">
+        <thead>
+          <tr><th colspan="6" data-zh="4-Bank Dispatch ROM：{P[1:0], op, funct} → B0[5:0]" data-en="4-Bank Dispatch ROM: {P[1:0], op, funct} -> B0[5:0]">4-Bank Dispatch ROM：{P[1:0], op, funct} → B0[5:0]</th></tr>
+          <tr><th class="th-meta">Bank</th><th class="th-meta">op[3:0]</th><th class="th-meta">funct</th><th class="th-meta" data-zh="指令" data-en="Instr">指令</th><th class="th-new">B0 (断定法)</th><th class="th-sig">B0* (计数法)</th></tr>
+        </thead>
+        <tbody><tr><td class="td-sid">00 (S6 ID)</td><td class="td-code">0000</td><td class="td-code">XXX</td><td class="td-ins">NOP</td><td class="td-code">0x00 (测 INT)</td><td class="td-c">0x00 (测 INT)</td></tr><tr><td class="td-sid">00 (S6 ID)</td><td class="td-code">0001..0101</td><td class="td-code">XXX</td><td class="td-ins">ADD/SUB/ADDI/LW/SW/BEQ</td><td class="td-code">0x07 (S7)</td><td class="td-c">0x07</td></tr><tr><td class="td-sid">00 (S6 ID)</td><td class="td-code">0110</td><td class="td-code">XXX</td><td class="td-ins">J</td><td class="td-code">0x1A (S26)</td><td class="td-c">0x1B</td></tr><tr><td class="td-sid">00 (S6 ID)</td><td class="td-code">0111</td><td class="td-code">000 / 001 / 010 / 011</td><td class="td-ins">EI / DI / ERET / SETIM</td><td class="td-code">0x1B / 1C / 1D / 1E</td><td class="td-c">0x1C / 1D / 1E / 1F</td></tr><tr><td class="td-sid">01 (S7 EX)</td><td class="td-code">0001</td><td class="td-code">000 / 001</td><td class="td-ins">ADD / SUB</td><td class="td-code">0x08 (S8) / 0x09 (S9)</td><td class="td-c">0x08 / 0x0A*</td></tr><tr><td class="td-sid">01 (S7 EX)</td><td class="td-code">0010..0100</td><td class="td-code">XXX</td><td class="td-ins">ADDI / LW / SW</td><td class="td-code">0x0B (S11)</td><td class="td-c">0x0C</td></tr><tr><td class="td-sid">01 (S7 EX)</td><td class="td-code">0101</td><td class="td-code">XXX</td><td class="td-ins">BEQ</td><td class="td-code">0x16 (S22)</td><td class="td-c">0x17</td></tr><tr><td class="td-sid">10 (S11 IMM)</td><td class="td-code">0010 / 0011..0100</td><td class="td-code">XXX</td><td class="td-ins">ADDI / (LW,SW)</td><td class="td-code">0x0C (S12) / 0x0D (S13)</td><td class="td-c">0x0D / 0x0E</td></tr><tr><td class="td-sid">11 (S13 MEM)</td><td class="td-code">0011 / 0100</td><td class="td-code">XXX</td><td class="td-ins">LW / SW</td><td class="td-code">0x0E (S14) / 0x12 (S18)</td><td class="td-c">0x0F / 0x13</td></tr></tbody>
+      </table></div>
+    </div>
+    
+    
+    <div class="sub-cap" data-zh="表 5c · 水平型微指令字段直接编码方案（互斥微操作分组：35 bit → 20 bit）" data-en="Table 5c · Field-Direct Encoding (Mutual-Exclusion Grouping: 35 bit -> 20 bit)">表 5c · 水平型微指令字段直接编码方案（互斥微操作分组：35 bit → 20 bit）</div>
+    <div class="tbl-wrap"><table class="ctrl-tbl">
+      <thead>
+        <tr>
+          <th data-zh="编码字段" data-en="Field">编码字段</th>
+          <th data-zh="编码位宽" data-en="Encoded">编码位宽</th>
+          <th data-zh="原直接位" data-en="Direct">原直接位</th>
+          <th data-zh="节省" data-en="Saved">节省</th>
+          <th data-zh="译码器" data-en="Decoder">译码器</th>
+          <th data-zh="互斥码值定义（0 = 全不发 / 空操作）" data-en="Mutually Exclusive Code Map (0 = NOP)">互斥码值定义（0 = 全不发 / 空操作）</th>
+        </tr>
+      </thead>
+      <tbody><tr><td class="td-sid"><b>F1 · IBUS_SRC</b></td><td class="td-one">4 b</td><td class="td-c">9 b</td><td class="td-code">−5 b</td><td class="td-c">4→16</td><td class="td-rtl">0:无 · 1:PC_out · 2:MDR_out · 3:RF_out · 4:Z_out · 5:IMM_out · 6:BR_out · 7:JTA_out · 8:EPC_out · 9:VEC_out</td></tr><tr><td class="td-sid"><b>F2 · IBUS_DST</b></td><td class="td-one">4 b</td><td class="td-c">9 b</td><td class="td-code">−5 b</td><td class="td-c">4→16</td><td class="td-rtl">0:无 · 1:MAR_in · 2:IR_lo_in · 3:IR_hi_in · 4:RF_in · 5:Y_in · 6:MDR_in · 7:PC_in · 8:EPC_in · 9:IM_in</td></tr><tr><td class="td-sid"><b>F3 · MEM_BUS</b></td><td class="td-one">3 b</td><td class="td-c">6 b</td><td class="td-code">−3 b</td><td class="td-c">3→8 + OR</td><td class="td-rtl">0:无 · 1:MEM_rd+MDR_lo_inE · 2:MEM_rd+MDR_hi_inE · 3:MEM_wr+MDR_lo_outE · 4:MEM_wr+MDR_hi_outE</td></tr><tr><td class="td-sid"><b>F4 · ALU_OP</b></td><td class="td-one">3 b</td><td class="td-c">4 b</td><td class="td-code">−1 b</td><td class="td-c">3→8 + OR</td><td class="td-rtl">0:无 · 1:Y+B→Z (S8,11,24) · 2:Y−B→Z (S9) · 3:1+B→Z (S13) · 4:Y−B→ZF (S22)</td></tr><tr><td class="td-sid"><b>F5 · RegSel</b></td><td class="td-one">2 b</td><td class="td-c">2 b</td><td class="td-code">0 b</td><td class="td-c">直连</td><td class="td-rtl">00:rs · 01:rt · 10:rd（11 保留）</td></tr><tr><td class="td-sid"><b>F6 · IE_OP</b></td><td class="td-one">2 b</td><td class="td-c">2 b</td><td class="td-code">0 b</td><td class="td-c">2→4</td><td class="td-rtl">0:保持 · 1:IE_set · 2:IE_clr</td></tr><tr><td class="td-sid"><b>F7 · MISC</b></td><td class="td-one">2 b</td><td class="td-c">3 b</td><td class="td-code">−1 b</td><td class="td-c">2→4</td><td class="td-rtl">0:无 · 1:PC_inc · 2:Cause_in · 3:INTA_en（33 态内两两互斥）</td></tr><tr class="row-hw"><td class="td-sid"><b>合计 Total</b></td><td class="td-one">20 b</td><td class="td-c">35 b</td><td class="td-code">−15 b</td><td class="td-c">−42.9%</td><td class="td-rtl">全部 33 态经 Python 往返编解码断言验证 100% 无损等价（注：若 F3/F4 不合并 OR，纯单命令分组为 23 b，省 12 b）</td></tr></tbody>
+    </table></div>
+    
+    
+    <div class="sub-cap" data-zh="表 5d · 完整控制存储器 CM / CS 微程序 ROM 表（断定法 0x00–0x20，全部 33 条，含直接 44b 与分组 29b 十六进制机器码）" data-en="Table 5d · Full 33-Word Control Memory (CM/CS) Microprogram ROM Table (Explicit Next-Addr, 44b Direct &amp; 29b Encoded Hex)">表 5d · 完整控制存储器 CM / CS 微程序 ROM 表（断定法 0x00–0x20，全部 33 条，含直接 44b 与分组 29b 十六进制机器码）</div>
+    <div class="tbl-wrap"><table class="ctrl-tbl tbl-compact">
+      <thead>
+        <tr>
+          <th colspan="3" data-zh="微地址与 RTL 微操作" data-en="uAR &amp; RTL Micro-Ops">微地址与 RTL 微操作</th>
+          <th colspan="26" data-zh="常规控制直接位（26 根 / 27 bit，RS=2b）" data-en="Base Direct Control Bits (26 sigs / 27b)">常规控制直接位（26 根 / 27 bit，RS=2b）</th>
+          <th colspan="8" class="th-new-top" data-zh="中断 (+8b)" data-en="INT (+8b)">中断 (+8b)</th>
+          <th colspan="2" data-zh="顺序 (9b)" data-en="Seq (9b)">顺序 (9b)</th>
+          <th colspan="3" data-zh="编码与 ROM 字" data-en="Encoded / Hex Word">编码与 ROM 字</th>
+        </tr>
+        <tr>
+          <th class="th-meta">μAR</th>
+          <th class="th-meta" data-zh="状态" data-en="State">状态</th>
+          <th class="th-meta">RTL</th>
+          <th class="th-sig" title="PC_out">PCo</th><th class="th-sig" title="PC_inc">PC+</th><th class="th-sig" title="MAR_in">MARi</th><th class="th-sig" title="MEM_rd">Mrd</th><th class="th-sig" title="MDR_lo_inE">DliE</th><th class="th-sig" title="MDR_out">MDRo</th><th class="th-sig" title="IR_lo_in">IRli</th><th class="th-sig" title="IR_hi_in">IRhi</th><th class="th-sig" title="RegSel">RS</th><th class="th-sig" title="RF_out">RFo</th><th class="th-sig" title="RF_in">RFi</th><th class="th-sig" title="Y_in">Yi</th><th class="th-sig" title="ALUctrl">ALUc</th><th class="th-sig" title="Z_in">Zi</th><th class="th-sig" title="Z_out">Zo</th><th class="th-sig" title="IMM_out">IMMo</th><th class="th-sig" title="ALUSrcA">SrcA</th><th class="th-sig" title="MDR_hi_inE">DhiE</th><th class="th-sig" title="MDR_in">MDRi</th><th class="th-sig" title="MDR_lo_outE">DloE</th><th class="th-sig" title="MDR_hi_outE">DhoE</th><th class="th-sig" title="MEM_wr">Mwr</th><th class="th-sig" title="ZF_in">ZFi</th><th class="th-sig" title="BR_out">BRo</th><th class="th-sig" title="PC_in">PCi</th><th class="th-sig" title="JTA_out">JTAo</th><th class="th-new" title="EPC_in">EPCi</th><th class="th-new" title="EPC_out">EPCo</th><th class="th-new" title="VEC_out">VECo</th><th class="th-new" title="IE_set">IEs</th><th class="th-new" title="IE_clr">IEc</th><th class="th-new" title="IM_in">IMi</th><th class="th-new" title="Cause_in">Csi</th><th class="th-new" title="INTA_en">ACK</th>
+          <th class="th-new">P[2:0]</th>
+          <th class="th-new">NEXT</th>
+          <th class="th-meta">F1..F7</th>
+          <th class="th-meta">44b Hex</th>
+          <th class="th-new">29b Hex</th>
+        </tr>
+      </thead>
+      <tbody><tr><td class="td-code">0x00</td><td class="td-sid"><b>S0 IF_A0</b></td><td class="td-rtl" data-zh="MAR &lt;= PC" data-en="MAR &lt;= PC">MAR &lt;= PC</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x01</td><td class="td-c" title="F1..F7">1,1,0,0,0,0,0</td><td class="td-hex">0xA0000000001</td><td class="td-hex-hi">0x02200001</td></tr><tr><td class="td-code">0x01</td><td class="td-sid"><b>S1 IF_R0</b></td><td class="td-rtl" data-zh="MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1" data-en="MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1">MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x02</td><td class="td-c" title="F1..F7">0,0,1,0,0,0,1</td><td class="td-hex">0x58000000002</td><td class="td-hex-hi">0x00040202</td></tr><tr><td class="td-code">0x02</td><td class="td-sid"><b>S2 IF_L0</b></td><td class="td-rtl" data-zh="IR_lo &lt;= MDR_lo" data-en="IR_lo &lt;= MDR_lo">IR_lo &lt;= MDR_lo</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x03</td><td class="td-c" title="F1..F7">2,2,0,0,0,0,0</td><td class="td-hex">0x06000000003</td><td class="td-hex-hi">0x04400003</td></tr><tr><td class="td-code">0x03</td><td class="td-sid"><b>S3 IF_A1</b></td><td class="td-rtl" data-zh="MAR &lt;= PC" data-en="MAR &lt;= PC">MAR &lt;= PC</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x04</td><td class="td-c" title="F1..F7">1,1,0,0,0,0,0</td><td class="td-hex">0xA0000000004</td><td class="td-hex-hi">0x02200004</td></tr><tr><td class="td-code">0x04</td><td class="td-sid"><b>S4 IF_R1</b></td><td class="td-rtl" data-zh="MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1" data-en="MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1">MDR_lo &lt;= MEM[MAR]; PC &lt;= PC+1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x05</td><td class="td-c" title="F1..F7">0,0,1,0,0,0,1</td><td class="td-hex">0x58000000005</td><td class="td-hex-hi">0x00040205</td></tr><tr><td class="td-code">0x05</td><td class="td-sid"><b>S5 IF_L1</b></td><td class="td-rtl" data-zh="IR_hi &lt;= MDR_lo" data-en="IR_hi &lt;= MDR_lo">IR_hi &lt;= MDR_lo</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x06</td><td class="td-c" title="F1..F7">2,3,0,0,0,0,0</td><td class="td-hex">0x05000000006</td><td class="td-hex-hi">0x04600006</td></tr><tr class="row-id"><td class="td-code">0x06</td><td class="td-sid"><b>S6 ID</b></td><td class="td-rtl" data-zh="译码 op[15:12], funct[2:0]" data-en="Decode op[15:12], funct[2:0]">译码 op[15:12], funct[2:0]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_ID">100</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">0,0,0,0,0,0,0</td><td class="td-hex">0x00000000100</td><td class="td-hex-hi">0x00000100</td></tr><tr><td class="td-code">0x07</td><td class="td-sid"><b>S7 EX_RS</b></td><td class="td-rtl" data-zh="Y &lt;= RF[rs]" data-en="Y &lt;= RF[rs]">Y &lt;= RF[rs]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">00</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_EX">101</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">3,5,0,0,0,0,0</td><td class="td-hex">0x00280000140</td><td class="td-hex-hi">0x06A00140</td></tr><tr><td class="td-code">0x08</td><td class="td-sid"><b>S8 EX_ADD</b></td><td class="td-rtl" data-zh="Z &lt;= Y + RF[rt]" data-en="Z &lt;= Y + RF[rt]">Z &lt;= Y + RF[rt]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x0A</td><td class="td-c" title="F1..F7">3,0,0,1,1,0,0</td><td class="td-hex">0x0062000000A</td><td class="td-hex-hi">0x0600A00A</td></tr><tr><td class="td-code">0x09</td><td class="td-sid"><b>S9 EX_SUB</b></td><td class="td-rtl" data-zh="Z &lt;= Y − RF[rt]" data-en="Z &lt;= Y − RF[rt]">Z &lt;= Y − RF[rt]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x0A</td><td class="td-c" title="F1..F7">3,0,0,2,1,0,0</td><td class="td-hex">0x0066000000A</td><td class="td-hex-hi">0x0601200A</td></tr><tr><td class="td-code">0x0A</td><td class="td-sid"><b>S10 WB_RD</b></td><td class="td-rtl" data-zh="RF[rd] &lt;= Z" data-en="RF[rd] &lt;= Z">RF[rd] &lt;= Z</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">10</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">4,4,0,0,2,0,0</td><td class="td-hex">0x00910000040</td><td class="td-hex-hi">0x08804040</td></tr><tr><td class="td-code">0x0B</td><td class="td-sid"><b>S11 EX_IMM</b></td><td class="td-rtl" data-zh="Z &lt;= Y + sext(imm6)" data-en="Z &lt;= Y + sext(imm6)">Z &lt;= Y + sext(imm6)</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_IMM">110</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">5,0,0,1,0,0,0</td><td class="td-hex">0x00028000180</td><td class="td-hex-hi">0x0A008180</td></tr><tr><td class="td-code">0x0C</td><td class="td-sid"><b>S12 WB_RT</b></td><td class="td-rtl" data-zh="RF[rt] &lt;= Z" data-en="RF[rt] &lt;= Z">RF[rt] &lt;= Z</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">4,4,0,0,1,0,0</td><td class="td-hex">0x00510000040</td><td class="td-hex-hi">0x08802040</td></tr><tr><td class="td-code">0x0D</td><td class="td-sid"><b>S13 MEM_A0</b></td><td class="td-rtl" data-zh="MAR &lt;= Z; Z &lt;= Z + 1" data-en="MAR &lt;= Z; Z &lt;= Z + 1">MAR &lt;= Z; Z &lt;= Z + 1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_MEM">111</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">4,1,0,3,0,0,0</td><td class="td-hex">0x200340001C0</td><td class="td-hex-hi">0x082181C0</td></tr><tr><td class="td-code">0x0E</td><td class="td-sid"><b>S14 LW_R0</b></td><td class="td-rtl" data-zh="MDR_lo &lt;= MEM[EA]" data-en="MDR_lo &lt;= MEM[EA]">MDR_lo &lt;= MEM[EA]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x0F</td><td class="td-c" title="F1..F7">0,0,1,0,0,0,0</td><td class="td-hex">0x1800000000F</td><td class="td-hex-hi">0x0004000F</td></tr><tr><td class="td-code">0x0F</td><td class="td-sid"><b>S15 LW_A1</b></td><td class="td-rtl" data-zh="MAR &lt;= Z (EA+1)" data-en="MAR &lt;= Z (EA+1)">MAR &lt;= Z (EA+1)</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x10</td><td class="td-c" title="F1..F7">4,1,0,0,0,0,0</td><td class="td-hex">0x20010000010</td><td class="td-hex-hi">0x08200010</td></tr><tr><td class="td-code">0x10</td><td class="td-sid"><b>S16 LW_R1</b></td><td class="td-rtl" data-zh="MDR_hi &lt;= MEM[EA+1]" data-en="MDR_hi &lt;= MEM[EA+1]">MDR_hi &lt;= MEM[EA+1]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x11</td><td class="td-c" title="F1..F7">0,0,2,0,0,0,0</td><td class="td-hex">0x10002000011</td><td class="td-hex-hi">0x00080011</td></tr><tr><td class="td-code">0x11</td><td class="td-sid"><b>S17 LW_WB</b></td><td class="td-rtl" data-zh="RF[rt] &lt;= {MDR_hi, MDR_lo}" data-en="RF[rt] &lt;= {MDR_hi, MDR_lo}">RF[rt] &lt;= {MDR_hi, MDR_lo}</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">2,4,0,0,1,0,0</td><td class="td-hex">0x04500000040</td><td class="td-hex-hi">0x04802040</td></tr><tr><td class="td-code">0x12</td><td class="td-sid"><b>S18 SW_DAT</b></td><td class="td-rtl" data-zh="{MDR_hi, MDR_lo} &lt;= RF[rt]" data-en="{MDR_hi, MDR_lo} &lt;= RF[rt]">{MDR_hi, MDR_lo} &lt;= RF[rt]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x13</td><td class="td-c" title="F1..F7">3,6,0,0,1,0,0</td><td class="td-hex">0x00601000013</td><td class="td-hex-hi">0x06C02013</td></tr><tr><td class="td-code">0x13</td><td class="td-sid"><b>S19 SW_W0</b></td><td class="td-rtl" data-zh="MEM[EA] &lt;= MDR_lo" data-en="MEM[EA] &lt;= MDR_lo">MEM[EA] &lt;= MDR_lo</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x14</td><td class="td-c" title="F1..F7">0,0,3,0,0,0,0</td><td class="td-hex">0x00000A00014</td><td class="td-hex-hi">0x000C0014</td></tr><tr><td class="td-code">0x14</td><td class="td-sid"><b>S20 SW_A1</b></td><td class="td-rtl" data-zh="MAR &lt;= Z (EA+1)" data-en="MAR &lt;= Z (EA+1)">MAR &lt;= Z (EA+1)</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x15</td><td class="td-c" title="F1..F7">4,1,0,0,0,0,0</td><td class="td-hex">0x20010000015</td><td class="td-hex-hi">0x08200015</td></tr><tr><td class="td-code">0x15</td><td class="td-sid"><b>S21 SW_W1</b></td><td class="td-rtl" data-zh="MEM[EA+1] &lt;= MDR_hi" data-en="MEM[EA+1] &lt;= MDR_hi">MEM[EA+1] &lt;= MDR_hi</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">0,0,4,0,0,0,0</td><td class="td-hex">0x00000600040</td><td class="td-hex-hi">0x00100040</td></tr><tr><td class="td-code">0x16</td><td class="td-sid"><b>S22 BEQ_CMP</b></td><td class="td-rtl" data-zh="ZF &lt;= (Y − RF[rt] == 0)" data-en="ZF &lt;= (Y − RF[rt] == 0)">ZF &lt;= (Y − RF[rt] == 0)</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">01</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x17</td><td class="td-c" title="F1..F7">3,0,0,4,1,0,0</td><td class="td-hex">0x00640100017</td><td class="td-hex-hi">0x06022017</td></tr><tr><td class="td-code">0x17</td><td class="td-sid"><b>S23 BEQ_PCY</b></td><td class="td-rtl" data-zh="Y &lt;= PC" data-en="Y &lt;= PC">Y &lt;= PC</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_BEQ">010</td><td class="td-code">0x18</td><td class="td-c" title="F1..F7">1,5,0,0,0,0,0</td><td class="td-hex">0x80080000098</td><td class="td-hex-hi">0x02A00098</td></tr><tr><td class="td-code">0x18</td><td class="td-sid"><b>S24 BEQ_ADD</b></td><td class="td-rtl" data-zh="Z &lt;= Y + (sext(imm6)&lt;&lt;1)" data-en="Z &lt;= Y + (sext(imm6)&lt;&lt;1)">Z &lt;= Y + (sext(imm6)&lt;&lt;1)</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x19</td><td class="td-c" title="F1..F7">6,0,0,1,0,0,0</td><td class="td-hex">0x00020080019</td><td class="td-hex-hi">0x0C008019</td></tr><tr><td class="td-code">0x19</td><td class="td-sid"><b>S25 BEQ_WB</b></td><td class="td-rtl" data-zh="PC &lt;= Z" data-en="PC &lt;= Z">PC &lt;= Z</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">4,7,0,0,0,0,0</td><td class="td-hex">0x00010040040</td><td class="td-hex-hi">0x08E00040</td></tr><tr><td class="td-code">0x1A</td><td class="td-sid"><b>S26 J_PC</b></td><td class="td-rtl" data-zh="PC &lt;= {PC[15:13], IR[11:0], 0}" data-en="PC &lt;= {PC[15:13], IR[11:0], 0}">PC &lt;= {PC[15:13], IR[11:0], 0}</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one" title="P_INT">001</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">7,7,0,0,0,0,0</td><td class="td-hex">0x00000060040</td><td class="td-hex-hi">0x0EE00040</td></tr><tr class="row-sys"><td class="td-code">0x1B</td><td class="td-sid"><b>S27 EI</b></td><td class="td-rtl" data-zh="IE &lt;= 1" data-en="IE &lt;= 1">IE &lt;= 1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">0,0,0,0,0,1,0</td><td class="td-hex">0x00000002000</td><td class="td-hex-hi">0x00000800</td></tr><tr class="row-sys"><td class="td-code">0x1C</td><td class="td-sid"><b>S28 DI</b></td><td class="td-rtl" data-zh="IE &lt;= 0" data-en="IE &lt;= 0">IE &lt;= 0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">0,0,0,0,0,2,0</td><td class="td-hex">0x00000001000</td><td class="td-hex-hi">0x00001000</td></tr><tr class="row-sys"><td class="td-code">0x1D</td><td class="td-sid"><b>S29 ERET</b></td><td class="td-rtl" data-zh="PC &lt;= EPC; IE &lt;= 1" data-en="PC &lt;= EPC; IE &lt;= 1">PC &lt;= EPC; IE &lt;= 1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">8,7,0,0,0,1,0</td><td class="td-hex">0x0000004A000</td><td class="td-hex-hi">0x10E00800</td></tr><tr class="row-sys"><td class="td-code">0x1E</td><td class="td-sid"><b>S30 SETIM</b></td><td class="td-rtl" data-zh="IM &lt;= RF[rs][3:0]" data-en="IM &lt;= RF[rs][3:0]">IM &lt;= RF[rs][3:0]</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">00</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">3,9,0,0,0,0,0</td><td class="td-hex">0x00200000800</td><td class="td-hex-hi">0x07200000</td></tr><tr class="row-hw"><td class="td-code">0x1F</td><td class="td-sid"><b>S31 INT_CTRL</b></td><td class="td-rtl" data-zh="EPC &lt;= PC; Cause &lt;= prio_id; IE &lt;= 0" data-en="EPC &lt;= PC; Cause &lt;= prio_id; IE &lt;= 0">EPC &lt;= PC; Cause &lt;= prio_id; IE &lt;= 0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-c" title="NONE">000</td><td class="td-code">0x20</td><td class="td-c" title="F1..F7">1,8,0,0,0,2,2</td><td class="td-hex">0x80000011420</td><td class="td-hex-hi">0x03001420</td></tr><tr class="row-hw"><td class="td-code">0x20</td><td class="td-sid"><b>S32 INT_ENTRY</b></td><td class="td-rtl" data-zh="PC &lt;= {10&#x27;h3FC, Cause, 4&#x27;b0}; INTA[Cause]=1" data-en="PC &lt;= {10&#x27;h3FC, Cause, 4&#x27;b0}; INTA[Cause]=1">PC &lt;= {10&#x27;h3FC, Cause, 4&#x27;b0}; INTA[Cause]=1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-x">·</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-z">0</td><td class="td-one">1</td><td class="td-c" title="NONE">000</td><td class="td-code">0x00</td><td class="td-c" title="F1..F7">9,7,0,0,0,0,3</td><td class="td-hex">0x00000044200</td><td class="td-hex-hi">0x12E00600</td></tr></tbody>
+    </table></div>
+    <div class="fig-note" style="font-size:9.8px;line-height:1.55;">
+      <span data-zh="列缩写对照（鼠标悬停列头可见全称；ROM 中「·」无关位按 0 烧录）：" data-en="Column abbreviations (hover header for full name; don't-care '·' stored as 0 in ROM): ">列缩写对照（鼠标悬停列头可见全称；ROM 中「·」无关位按 0 烧录）：</span><b>PCo</b>=PC_out · <b>PC+</b>=PC_inc · <b>MARi</b>=MAR_in · <b>Mrd</b>=MEM_rd · <b>DliE</b>=MDR_lo_inE · <b>MDRo</b>=MDR_out · <b>IRli</b>=IR_lo_in · <b>IRhi</b>=IR_hi_in · <b>RS</b>=RegSel · <b>RFo</b>=RF_out · <b>RFi</b>=RF_in · <b>Yi</b>=Y_in · <b>ALUc</b>=ALUctrl · <b>Zi</b>=Z_in · <b>Zo</b>=Z_out · <b>IMMo</b>=IMM_out · <b>SrcA</b>=ALUSrcA · <b>DhiE</b>=MDR_hi_inE · <b>MDRi</b>=MDR_in · <b>DloE</b>=MDR_lo_outE · <b>DhoE</b>=MDR_hi_outE · <b>Mwr</b>=MEM_wr · <b>ZFi</b>=ZF_in · <b>BRo</b>=BR_out · <b>PCi</b>=PC_in · <b>JTAo</b>=JTA_out · <b>EPCi</b>=EPC_in · <b>EPCo</b>=EPC_out · <b>VECo</b>=VEC_out · <b>IEs</b>=IE_set · <b>IEc</b>=IE_clr · <b>IMi</b>=IM_in · <b>Csi</b>=Cause_in · <b>ACK</b>=INTA_en
+    </div>
+    
+    
+    <div class="sub-cap" data-zh="表 5e · 硬连线输出组合逻辑（OL）精确布尔表达式（全部 35 bit · 纯 Moore 最小项和）" data-en="Table 5e · Hardwired Output Logic (OL) Exact Boolean Equations (All 35 bits · Moore SOP)">表 5e · 硬连线输出组合逻辑（OL）精确布尔表达式（全部 35 bit · 纯 Moore 最小项和）</div>
+    <div class="tbl-wrap"><table class="ctrl-tbl">
+      <thead>
+        <tr>
+          <th class="th-meta" data-zh="信号" data-en="Signal">信号</th><th class="th-meta" data-zh="布尔表达式 λ(S)" data-en="Boolean λ(S)">布尔表达式 λ(S)</th><th class="th-meta">#</th>
+          <th class="th-meta" data-zh="信号" data-en="Signal">信号</th><th class="th-meta" data-zh="布尔表达式 λ(S)" data-en="Boolean λ(S)">布尔表达式 λ(S)</th><th class="th-meta">#</th>
+          <th class="th-meta" data-zh="信号" data-en="Signal">信号</th><th class="th-meta" data-zh="布尔表达式 λ(S)" data-en="Boolean λ(S)">布尔表达式 λ(S)</th><th class="th-meta">#</th>
+        </tr>
+      </thead>
+      <tbody><tr><td class="td-sid"><b>PC_out</b></td><td class="td-rtl">S0 + S3 + S23 + S31</td><td class="td-c">4</td><td class="td-sid"><b>Y_in</b></td><td class="td-rtl">S7 + S23</td><td class="td-c">2</td><td class="td-sid"><b>BR_out</b></td><td class="td-rtl">S24</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>PC_inc</b></td><td class="td-rtl">S1 + S4</td><td class="td-c">2</td><td class="td-sid"><b>ALUctrl</b></td><td class="td-rtl">S9 + S22</td><td class="td-c">2</td><td class="td-sid"><b>PC_in</b></td><td class="td-rtl">S25 + S26 + S29 + S32</td><td class="td-c">4</td></tr><tr><td class="td-sid"><b>MAR_in</b></td><td class="td-rtl">S0 + S3 + S13 + S15 + S20</td><td class="td-c">5</td><td class="td-sid"><b>Z_in</b></td><td class="td-rtl">S8 + S9 + S11 + S13 + S24</td><td class="td-c">5</td><td class="td-sid"><b>JTA_out</b></td><td class="td-rtl">S26</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>MEM_rd</b></td><td class="td-rtl">S1 + S4 + S14 + S16</td><td class="td-c">4</td><td class="td-sid"><b>Z_out</b></td><td class="td-rtl">S10 + S12 + S13 + S15 + S20 + S25</td><td class="td-c">6</td><td class="td-one"><b>EPC_in</b></td><td class="td-rtl">S31</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>MDR_lo_inE</b></td><td class="td-rtl">S1 + S4 + S14</td><td class="td-c">3</td><td class="td-sid"><b>IMM_out</b></td><td class="td-rtl">S11</td><td class="td-c">1</td><td class="td-one"><b>EPC_out</b></td><td class="td-rtl">S29</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>MDR_out</b></td><td class="td-rtl">S2 + S5 + S17</td><td class="td-c">3</td><td class="td-sid"><b>ALUSrcA</b></td><td class="td-rtl">S13</td><td class="td-c">1</td><td class="td-one"><b>VEC_out</b></td><td class="td-rtl">S32</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>IR_lo_in</b></td><td class="td-rtl">S2</td><td class="td-c">1</td><td class="td-sid"><b>MDR_hi_inE</b></td><td class="td-rtl">S16</td><td class="td-c">1</td><td class="td-one"><b>IE_set</b></td><td class="td-rtl">S27 + S29</td><td class="td-c">2</td></tr><tr><td class="td-sid"><b>IR_hi_in</b></td><td class="td-rtl">S5</td><td class="td-c">1</td><td class="td-sid"><b>MDR_in</b></td><td class="td-rtl">S18</td><td class="td-c">1</td><td class="td-one"><b>IE_clr</b></td><td class="td-rtl">S28 + S31</td><td class="td-c">2</td></tr><tr><td class="td-sid"><b>RegSel[1]</b></td><td class="td-rtl">S10</td><td class="td-c">1</td><td class="td-sid"><b>MDR_lo_outE</b></td><td class="td-rtl">S19</td><td class="td-c">1</td><td class="td-one"><b>IM_in</b></td><td class="td-rtl">S30</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>RegSel[0]</b></td><td class="td-rtl">S8 + S9 + S12 + S17 + S18 + S22</td><td class="td-c">6</td><td class="td-sid"><b>MDR_hi_outE</b></td><td class="td-rtl">S21</td><td class="td-c">1</td><td class="td-one"><b>Cause_in</b></td><td class="td-rtl">S31</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>RF_out</b></td><td class="td-rtl">S7 + S8 + S9 + S18 + S22 + S30</td><td class="td-c">6</td><td class="td-sid"><b>MEM_wr</b></td><td class="td-rtl">S19 + S21</td><td class="td-c">2</td><td class="td-one"><b>INTA_en</b></td><td class="td-rtl">S32</td><td class="td-c">1</td></tr><tr><td class="td-sid"><b>RF_in</b></td><td class="td-rtl">S10 + S12 + S17</td><td class="td-c">3</td><td class="td-sid"><b>ZF_in</b></td><td class="td-rtl">S22</td><td class="td-c">1</td><td></td><td></td><td></td></tr></tbody>
+    </table></div>
+    
+  </section>
+</main>
+
+<script>
+(function () {
+  var currentView = "all";
+  var svgCss = '\n  .canvas-bg { fill: #ffffff; }\n  .wire { stroke: #1a2433; stroke-width: 1.55; fill: none; stroke-linecap: square; stroke-linejoin: miter; }\n  .wire-new { stroke: #1c5ca8; stroke-width: 1.75; fill: none; stroke-linecap: square; stroke-linejoin: miter; }\n  .wire-new-ctrl { stroke: #1c5ca8; stroke-width: 1.25; fill: none; stroke-linecap: square; stroke-linejoin: miter; }\n  .wire-ctrl { stroke: #4b5563; stroke-width: 1.2; fill: none; stroke-linecap: square; stroke-linejoin: miter; }\n  .wire-clk { stroke: #4b5563; stroke-width: 1.05; fill: none; }\n  .wire-omit { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }\n  .tick { stroke: #1a2433; stroke-width: 1.3; }\n  .tick-mem { stroke: #1c5ca8; stroke-width: 1.4; }\n  .arrow { fill: #1a2433; }\n  .arrow-mem { fill: #1c5ca8; }\n  .arrow-ctrl { fill: #4b5563; }\n  .dot { fill: #1a2433; }\n  .dot-mem { fill: #1c5ca8; }\n  .dot-ctrl { fill: #4b5563; }\n  .zone-ctrl { fill: #f5f8fc; stroke: #b8cde3; stroke-width: 1.1; }\n  .zone-entry { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.1; }\n  .box-reg { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.65; }\n  .box-mem, .box-ctrl { fill: #f6f7f9; stroke: #1a2433; stroke-width: 1.65; }\n  .box-mux { fill: #ffffff; stroke: #1a2433; stroke-width: 1.65; stroke-linejoin: miter; }\n  .box-new { fill: #e1ecf8; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }\n  .mem-isr { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.0; }\n  .mem-isr-hi { fill: #eef4fb; stroke: #1c5ca8; stroke-width: 1.15; }\n  .clk-tri { fill: none; stroke: #1a2433; stroke-width: 1.15; stroke-linejoin: miter; }\n  .fsm-box { fill: #ffffff; stroke: #1a2433; stroke-width: 1.45; }\n  .fsm-box-dash { fill: #f8fafc; stroke: #64748b; stroke-width: 1.45; stroke-dasharray: 6 3; }\n  .fsm-box-new { fill: #ffffff; stroke: #1c5ca8; stroke-width: 1.85; }\n  .fsm-hdr { fill: #edf2f8; stroke: #1a2433; stroke-width: 1.0; }\n  .fsm-hdr-sh { fill: #dde6f2; stroke: #1a2433; stroke-width: 1.0; }\n  .fsm-hdr-new { fill: #d7e6f7; stroke: #1c5ca8; stroke-width: 1.05; }\n  .fsm-dia { fill: #e6eff9; stroke: #1c5ca8; stroke-width: 1.85; stroke-linejoin: miter; }\n  .bar-op { fill: #1a2433; stroke: #1a2433; stroke-width: 0.6; }\n  .bar-p { fill: #1c5ca8; stroke: #1c5ca8; stroke-width: 0.6; }\n  .bar-nxt { fill: #8fb4dc; stroke: #1c5ca8; stroke-width: 0.6; }\n  text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "DejaVu Sans", Arial, sans-serif; }\n  .lbl-panel { font-size: 12.2px; font-weight: 700; fill: #0f172a; }\n  .lbl-zone { font-size: 10.8px; font-weight: 700; fill: #1c5ca8; }\n  .lbl-box { font-size: 12.5px; font-weight: 700; fill: #0f172a; }\n  .lbl-new-box { font-size: 12.0px; font-weight: 700; fill: #12437d; }\n  .lbl-new-box-sm { font-size: 10.6px; font-weight: 700; fill: #12437d; }\n  .lbl-mux { font-size: 10.8px; font-weight: 700; fill: #0f172a; }\n  .lbl-sub { font-size: 10.0px; fill: #334155; }\n  .lbl-sub-xs { font-size: 9.0px; fill: #475569; }\n  .lbl-new-xs { font-size: 9.1px; font-weight: 700; fill: #1c5ca8; }\n  .lbl-pin-sm { font-size: 9.2px; font-weight: 600; fill: #1e293b; }\n  .lbl-pin-xs { font-size: 8.4px; font-weight: 600; fill: #334155; }\n  .lbl-bit { font-size: 9.2px; font-weight: 700; fill: #0f172a; }\n  .lbl-bit-mem { font-size: 9.2px; font-weight: 700; fill: #1c5ca8; }\n  .lbl-fsm-id { font-size: 10.3px; font-weight: 700; fill: #0f172a; }\n  .lbl-addr-tag { font-size: 8.6px; font-weight: 700; fill: #1c5ca8; font-family: "DejaVu Sans Mono", monospace; }\n  .lbl-fsm-rtl { font-size: 9.6px; font-weight: 600; fill: #0f172a; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }\n  .lbl-fsm-sig { font-size: 8.5px; fill: #475569; }\n  .lbl-mono-xs { font-size: 8.9px; fill: #1e293b; font-family: "DejaVu Sans Mono", "Noto Sans CJK SC", monospace; }\n  .lbl-bar-w { font-size: 8.6px; font-weight: 700; fill: #ffffff; font-family: "DejaVu Sans Mono", monospace; }\n  /* Monochrome B/W Print Theme */\n  .bw .wire-new, .bw .tick-mem { stroke: #000000; }\n  .bw .wire-ctrl, .bw .wire-new-ctrl { stroke: #222222; stroke-dasharray: 4 2.5; }\n  .bw .arrow-mem, .bw .arrow-ctrl, .bw .dot-mem, .bw .dot-ctrl { fill: #000000; }\n  .bw .box-reg, .bw .box-mem, .bw .box-ctrl, .bw .box-mux, .bw .fsm-box { fill: #ffffff; stroke: #000000; }\n  .bw .box-new, .bw .fsm-dia, .bw .mem-isr-hi { fill: #efefef; stroke: #000000; stroke-width: 1.9; }\n  .bw .fsm-box-new { fill: #ffffff; stroke: #000000; stroke-width: 1.9; }\n  .bw .fsm-hdr, .bw .fsm-hdr-sh { fill: #f2f2f2; stroke: #000000; }\n  .bw .fsm-hdr-new { fill: #dcdcdc; stroke: #000000; }\n  .bw .zone-ctrl, .bw .zone-entry { fill: #fafafa; stroke: #777777; }\n  .bw .lbl-zone, .bw .lbl-new-box, .bw .lbl-new-box-sm, .bw .lbl-new-xs, .bw .lbl-bit-mem, .bw .lbl-addr-tag { fill: #000000; }\n  .bw .bar-op { fill: #111111; stroke: #000000; }\n  .bw .bar-p { fill: #666666; stroke: #000000; }\n  .bw .bar-nxt { fill: #cccccc; stroke: #000000; }\n';
+
+  function setView(v) {
+    currentView = v;
+    document.querySelectorAll("#view-tabs button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.view === v);
+    });
+    document.querySelectorAll(".fig-card").forEach(function (c) {
+      c.classList.toggle("hidden", v !== "all" && c.dataset.card !== v);
+    });
+  }
+
+  function setLang(lang) {
+    document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+    document.querySelectorAll("#lang-tabs button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.lang === lang);
+    });
+    document.querySelectorAll("[data-zh][data-en]").forEach(function (el) {
+      el.textContent = el.getAttribute("data-" + lang);
+    });
+  }
+
+  function setTheme(t) {
+    var bw = t === "bw";
+    document.body.classList.toggle("bw", bw);
+    document.querySelectorAll(".svg-frame svg").forEach(function (s) {
+      s.classList.toggle("bw", bw);
+    });
+    document.querySelectorAll("#theme-tabs button").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.theme === t);
+    });
+  }
+
+  function activeSvgs() {
+    var list = [];
+    document.querySelectorAll(".fig-card:not(.hidden) svg").forEach(function (s) {
+      list.push(s);
+    });
+    if (!list.length) {
+      document.querySelectorAll(".svg-frame svg").forEach(function (s) { list.push(s); });
+    }
+    return list;
+  }
+
+  function serializeSvg(svg) {
+    var clone = svg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    if (document.body.classList.contains("bw")) clone.classList.add("bw");
+    var st = clone.querySelector("style");
+    if (st) st.textContent = svgCss;
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+  }
+
+  function downloadBlob(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  document.getElementById("btn-svg").addEventListener("click", function () {
+    activeSvgs().forEach(function (s) {
+      var xml = serializeSvg(s);
+      downloadBlob(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }), s.id + ".svg");
+    });
+  });
+
+  document.getElementById("btn-png").addEventListener("click", function () {
+    activeSvgs().forEach(function (s) {
+      var vb = s.viewBox.baseVal;
+      var scale = 3;
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(vb.width * scale);
+      canvas.height = Math.round(vb.height * scale);
+      var ctx = canvas.getContext("2d");
+      var xml = serializeSvg(s);
+      var img = new Image();
+      img.onload = function () {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function (b) { downloadBlob(b, s.id + "_3x.png"); }, "image/png");
+      };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+    });
+  });
+
+  document.getElementById("btn-print").addEventListener("click", function () { window.print(); });
+  document.querySelectorAll("#view-tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setView(b.dataset.view); });
+  });
+  document.querySelectorAll("#lang-tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setLang(b.dataset.lang); });
+  });
+  document.querySelectorAll("#theme-tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setTheme(b.dataset.theme); });
+  });
+})();
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a662dbf35fc111e1',t:'MTc5NjYzOTQ3MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a662dbf35fc111e1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
